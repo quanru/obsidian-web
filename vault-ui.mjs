@@ -115,6 +115,10 @@ async function main() {
     }
     if (!await running()) throw Error('服务尚未就绪，请检查 ' + log);
   }
+  const response = await fetch(base + '/_local/config', { signal: AbortSignal.timeout(10000), redirect: 'error' });
+  if (!response.ok || (await response.json()).markdownRevisions !== true) {
+    throw Error('正在运行的服务版本较旧。请先保存笔记，再用 vault-ui stop 关闭服务后重新打开。');
+  }
   return { url: url.href, vault, file, reused };
 }
 main().then(result => { if (result) console.log(JSON.stringify(result)); }).catch(error => {

@@ -4,6 +4,7 @@ const http = require('node:http');
 const { createHmac } = require('node:crypto');
 const { pipeline } = require('node:stream/promises');
 const { createRequestUrl } = require('./request-url.cjs');
+const { revision, writeMarkdown } = require('./markdown-write.cjs');
 
 const { VAULT_UI_VAULT: vault, VAULT_UI_ASSETS: assets, VAULT_UI_KEY: keyFile } = process.env;
 const port = Number(process.env.PORT);
@@ -56,7 +57,7 @@ function watchSnapshot(directory, recursive) {
   return snapshot;
 }
 
-function fsCall(operation, args) {
+function fsCall(operation, args, expectedRevision) {
   if (!Array.isArray(args)) throw Error('Expected filesystem arguments');
   let file;
   try { file = localFile(args[0]); }
@@ -79,11 +80,20 @@ function fsCall(operation, args) {
     }
     case 'watchSnapshot':
       return watchSnapshot(file, args[1] === true);
-    case 'readFile': return fs.readFileSync(file).toString('base64');
-    case 'writeFile':
-    case 'appendFile':
-      (operation === 'writeFile' ? fs.writeFileSync : fs.appendFileSync)(file, Buffer.from(args[1], 'base64'));
-      return null;
+    case 'readFile': {
+      const bytes = fs.readFileSync(file);
+      return { value: bytes.toString('base64'), revision: /\.md$/i.test(file) ? revision(bytes) : undefined };
+    }
+    case 'writeFile': {
+      const bytes = Buffer.from(args[1], 'base64');
+      if (/\.md$/i.test(file)) {
+        const conflicts = path.join(path.dirname(keyFile), 'conflicts');
+        return { value: null, revision: writeMarkdown(file, bytes, expectedRevision, conflicts) };
+      }
+      fs.writeFileSync(file, bytes);
+      return { value: null };
+    }
+    case 'appendFile': fs.appendFileSync(file, Buffer.from(args[1], 'base64')); return null;
     case 'mkdir': fs.mkdirSync(file, { recursive: args[1]?.recursive === true }); return null;
     case 'rename': fs.renameSync(file, localFile(args[1])); return null;
     case 'copyFile': fs.copyFileSync(file, localFile(args[1])); return null;
@@ -131,7 +141,7 @@ const server = http.createServer(async (req, res) => {
         res.setHeader('Connection', 'close');
         res.end('stopping', () => server.close()); return;
       case '/_local/config':
-        json(res, { version, vault: virtualRoot }); return;
+        json(res, { version, vault: virtualRoot, markdownRevisions: true }); return;
       case '/_local/request-url': {
         if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-vault-ui'] !== '1') {
           res.writeHead(403).end(); return;
@@ -144,9 +154,13 @@ const server = http.createServer(async (req, res) => {
         if (req.method !== 'POST' || req.headers['x-vault-ui'] !== '1') {
           res.writeHead(403).end(); return;
         }
-        const { operation, args } = await jsonBody(req);
-        try { json(res, { value: fsCall(operation, args) }); }
-        catch (error) { json(res, { error: { code: error.code, message: error.code ?? error.message } }); }
+        const { operation, args, expectedRevision } = await jsonBody(req);
+        try {
+          const result = fsCall(operation, args, expectedRevision);
+          json(res, operation === 'readFile' || operation === 'writeFile' ? result : { value: result });
+        } catch (error) {
+          json(res, { error: { code: error.code, message: error.code === 'ESTALE' ? error.message : error.code ?? error.message } });
+        }
         return;
       }
       case '/':

@@ -15,6 +15,7 @@ function sync(route, data) {
 
 const { vault, version } = sync('config');
 const fs = { constants: { F_OK: 0, R_OK: 4, W_OK: 2 }, promises: {} };
+const markdownRevisions = new Map();
 const operations = ['exists', 'access', 'realpath', 'stat', 'lstat', 'readdir', 'readFile',
   'writeFile', 'appendFile', 'mkdir', 'rename', 'copyFile', 'unlink', 'rmdir', 'utimes'];
 const decorate = item => ({ ...item, isFile: () => item.file, isDirectory: () => item.directory,
@@ -27,10 +28,20 @@ for (const operation of operations) {
       const encoding = typeof args[2] === 'string' ? args[2] : args[2]?.encoding;
       args[1] = Buffer.from(args[1], encoding).toString('base64');
     }
-    return { operation, args };
+    const expectedRevision = operation === 'writeFile' ? markdownRevisions.get(path.normalize(args[0])) : undefined;
+    return { operation, args, expectedRevision };
   };
-  const result = ({ value, error }, args) => {
+  const result = ({ value, error, revision }, args) => {
     if (error) throw Object.assign(Error(error.message), { code: error.code });
+    if (revision) markdownRevisions.set(path.normalize(args[0]), revision);
+    if (operation === 'unlink' || operation === 'appendFile' || operation === 'copyFile') {
+      // These operations did not return a revision for the new contents.
+      markdownRevisions.delete(path.normalize(operation === 'copyFile' ? args[1] : args[0]));
+    }
+    if (operation === 'rename') {
+      markdownRevisions.delete(path.normalize(args[0]));
+      markdownRevisions.delete(path.normalize(args[1]));
+    }
     if (operation === 'stat' || operation === 'lstat') return decorate(value);
     if (operation === 'readdir' && args[1]?.withFileTypes) return value.map(decorate);
     if (operation === 'readFile') {

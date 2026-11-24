@@ -8,3 +8,5 @@ node_modules/
 obsidian-*/
 runtime-*/
 sessions/
+
+midscene_run/
