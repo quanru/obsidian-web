@@ -1,0 +1,175 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const { createHmac } = require('node:crypto');
+const { pipeline } = require('node:stream/promises');
+const { createRequestUrl } = require('./request-url.cjs');
+
+const { VAULT_UI_VAULT: vault, VAULT_UI_ASSETS: assets, VAULT_UI_KEY: keyFile } = process.env;
+const port = Number(process.env.PORT);
+const host = '127.0.0.1:' + port;
+const origin = 'http://' + host;
+const key = fs.readFileSync(keyFile);
+const sign = value => createHmac('sha256', key).update(value).digest('hex');
+const requestUrl = createRequestUrl(process.env.VAULT_UI_NETWORK_ORIGINS);
+const version = require(path.join(assets, 'package.json')).version;
+const index = fs.readFileSync(path.join(assets, 'index.html'), 'utf8')
+  .replace('<body class="theme-dark">', '<body class="theme-dark"><script src="/vault-ui.js"></script>');
+const virtualRoot = '/vault/' + path.basename(vault);
+const mime = { '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json',
+  '.html': 'text/html', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2', '.pdf': 'application/pdf', '.webp': 'image/webp' };
+
+function inside(root, file) {
+  const relative = path.relative(root, file);
+  return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep);
+}
+
+function localFile(input) {
+  if (typeof input !== 'string' || !(input === virtualRoot || input.startsWith(virtualRoot + '/'))) {
+    throw Object.assign(Error('Path must be inside the vault'), { code: 'EACCES' });
+  }
+  const parts = input.slice(virtualRoot.length).split('/').filter(Boolean);
+  if (parts.some(part => part === '.' || part === '..' || part.includes('\\') || part.includes('\0'))) {
+    throw Object.assign(Error('Invalid file path'), { code: 'EACCES' });
+  }
+  let target = vault;
+  for (const part of parts) {
+    target = path.join(target, part);
+    const stat = fs.lstatSync(target, { throwIfNoEntry: false });
+    if (stat?.isSymbolicLink()) throw Object.assign(Error('Symlinks are unavailable'), { code: 'EACCES' });
+  }
+  return target;
+}
+
+function watchSnapshot(directory, recursive) {
+  const entries = fs.readdirSync(directory, { withFileTypes: true, recursive });
+  const snapshot = Object.create(null);
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue;
+    const target = path.join(entry.parentPath, entry.name);
+    const stat = fs.lstatSync(target, { throwIfNoEntry: false });
+    if (!stat || stat.isSymbolicLink()) continue;
+    const relative = path.relative(directory, target).split(path.sep).join('/');
+    snapshot[relative] = stat.mtimeMs + ':' + stat.size;
+  }
+  return snapshot;
+}
+
+function fsCall(operation, args) {
+  if (!Array.isArray(args)) throw Error('Expected filesystem arguments');
+  let file;
+  try { file = localFile(args[0]); }
+  catch (error) { if (operation === 'exists') return false; throw error; }
+  switch (operation) {
+    case 'exists': return fs.existsSync(file);
+    case 'access': fs.accessSync(file); return null;
+    case 'realpath': fs.accessSync(file); return args[0];
+    case 'stat':
+    case 'lstat': {
+      const stat = fs.statSync(file);
+      return { size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, birthtimeMs: stat.birthtimeMs,
+        file: stat.isFile(), directory: stat.isDirectory() };
+    }
+    case 'readdir': {
+      const entries = fs.readdirSync(file, { withFileTypes: true }).filter(entry => !entry.isSymbolicLink());
+      return args[1]?.withFileTypes
+        ? entries.map(entry => ({ name: entry.name, file: entry.isFile(), directory: entry.isDirectory() }))
+        : entries.map(entry => entry.name);
+    }
+    case 'watchSnapshot':
+      return watchSnapshot(file, args[1] === true);
+    case 'readFile': return fs.readFileSync(file).toString('base64');
+    case 'writeFile':
+    case 'appendFile':
+      (operation === 'writeFile' ? fs.writeFileSync : fs.appendFileSync)(file, Buffer.from(args[1], 'base64'));
+      return null;
+    case 'mkdir': fs.mkdirSync(file, { recursive: args[1]?.recursive === true }); return null;
+    case 'rename': fs.renameSync(file, localFile(args[1])); return null;
+    case 'copyFile': fs.copyFileSync(file, localFile(args[1])); return null;
+    case 'unlink': fs.unlinkSync(file); return null;
+    case 'rmdir': fs.rmdirSync(file); return null;
+    case 'utimes': fs.utimesSync(file, Number(args[1]), Number(args[2])); return null;
+    default: throw Object.assign(Error('Unsupported filesystem operation ' + operation), { code: 'ENOSYS' });
+  }
+}
+
+async function jsonBody(req) {
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of req) {
+    bytes += chunk.length;
+    if (bytes > 32 * 1024 * 1024) throw Error('Request too large');
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString());
+}
+
+function json(res, payload) {
+  res.setHeader('Content-Type', 'application/json');
+  res.end(JSON.stringify(payload));
+}
+
+const server = http.createServer(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== origin) ||
+      (req.headers['sec-fetch-site'] === 'cross-site' && req.headers['sec-fetch-mode'] !== 'navigate')) {
+    res.writeHead(403).end();
+    return;
+  }
+  try {
+    const url = new URL(req.url, origin);
+    switch (url.pathname) {
+      case '/_local/identity':
+        res.end(sign('identify:' + url.searchParams.get('challenge'))); return;
+      case '/_local/stop':
+        if (req.method !== 'POST' || req.headers.authorization !== sign('stop')) {
+          res.writeHead(403).end(); return;
+        }
+        res.setHeader('Connection', 'close');
+        res.end('stopping', () => server.close()); return;
+      case '/_local/config':
+        json(res, { version, vault: virtualRoot }); return;
+      case '/_local/request-url': {
+        if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-vault-ui'] !== '1') {
+          res.writeHead(403).end(); return;
+        }
+        try { json(res, { value: await requestUrl(await jsonBody(req)) }); }
+        catch (error) { json(res, { error: error.message }); }
+        return;
+      }
+      case '/_local/fs': {
+        if (req.method !== 'POST' || req.headers['x-vault-ui'] !== '1') {
+          res.writeHead(403).end(); return;
+        }
+        const { operation, args } = await jsonBody(req);
+        try { json(res, { value: fsCall(operation, args) }); }
+        catch (error) { json(res, { error: { code: error.code, message: error.code ?? error.message } }); }
+        return;
+      }
+      case '/':
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Content-Security-Policy', "frame-ancestors 'self'; object-src 'none'; base-uri 'self'");
+        res.end(index); return;
+    }
+    const resource = url.pathname.startsWith('/_local/resource/');
+    const file = resource ? localFile('/' + decodeURIComponent(url.pathname.slice('/_local/resource/'.length)))
+      : path.resolve(assets, '.' + decodeURIComponent(url.pathname));
+    if ((!resource && (!inside(assets, file) || ['main.js', 'starter.js', 'package.json'].includes(path.basename(file)))) ||
+        !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+      res.writeHead(404).end(); return;
+    }
+    const extension = path.extname(file);
+    const media = mime[extension];
+    const safeResource = resource && media && (media.startsWith('image/') && extension !== '.svg' || extension === '.pdf');
+    res.setHeader('Content-Type', (resource ? (safeResource && media) : media) || 'application/octet-stream');
+    if (resource && !safeResource) res.setHeader('Content-Disposition', 'attachment');
+    await pipeline(fs.createReadStream(file), res);
+  } catch {
+    if (!res.headersSent) res.writeHead(404);
+    res.end();
+  }
+});
+server.listen(port, '127.0.0.1');

@@ -1,0 +1,10 @@
+.DS_Store
+node_modules/
+.env
+.env.*
+.verify/
+*.asar
+*.asar.gz
+obsidian-*/
+runtime-*/
+sessions/

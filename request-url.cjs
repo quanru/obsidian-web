@@ -1,0 +1,80 @@
+// The browser may send requests only to origins approved by the local operator.
+const LIFEOS_ORIGINS = [
+  'https://service.lifeos.vip',
+  'https://1300647093-ju7r3209b1-gz.scf.tencentcs.com',
+];
+
+const restrictedHeaders = new Set([
+  'accept-encoding', 'connection', 'content-length', 'cookie', 'host', 'origin',
+  'proxy-authorization', 'referer', 'te', 'trailer', 'transfer-encoding', 'upgrade',
+]);
+const redirectStatuses = new Set([301, 302, 303, 307, 308]);
+const responseLimit = 32 * 1024 * 1024;
+
+function parseTarget(value) {
+  if (typeof value !== 'string') throw new Error('Expected an HTTP URL');
+  const target = new URL(value);
+  if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) {
+    throw new Error('Expected an HTTP URL without embedded credentials');
+  }
+  return target;
+}
+
+function createRequestUrl(configuredOrigins = '') {
+  const allowed = new Set(LIFEOS_ORIGINS);
+  for (const value of configuredOrigins.split(',').map(origin => origin.trim()).filter(Boolean)) {
+    const target = parseTarget(value);
+    if (target.pathname !== '/' || target.search || target.hash) {
+      throw new Error('VAULT_UI_NETWORK_ORIGINS accepts full origins without paths, query or fragments');
+    }
+    if (target.protocol === 'http:' && !['127.0.0.1', '[::1]', 'localhost'].includes(target.hostname)) {
+      throw new Error('VAULT_UI_NETWORK_ORIGINS requires HTTPS except for loopback');
+    }
+    allowed.add(target.origin);
+  }
+
+  return async ({ url, method = 'GET', contentType, headers: sourceHeaders, bodyBase64 }) => {
+    let target = parseTarget(url);
+    if (!allowed.has(target.origin)) throw new Error('Request origin is not configured in VAULT_UI_NETWORK_ORIGINS');
+    method = method.toUpperCase();
+    const headers = new Headers(sourceHeaders);
+    for (const name of Array.from(headers.keys())) {
+      if (restrictedHeaders.has(name) || name.startsWith('sec-') || name.startsWith('proxy-')) headers.delete(name);
+    }
+    if (contentType && !headers.has('content-type')) headers.set('content-type', contentType);
+    let body = bodyBase64 == null ? undefined : Buffer.from(bodyBase64, 'base64');
+    const signal = AbortSignal.timeout(30000);
+    let response;
+    for (let redirects = 0; ; redirects++) {
+      response = await fetch(target, { method, headers, body, signal, redirect: 'manual' });
+      const location = response.headers.get('location');
+      if (!location || !redirectStatuses.has(response.status)) break;
+      await response.body?.cancel();
+      if (redirects >= 5) throw new Error('Too many redirects for this request');
+      const next = parseTarget(new URL(location, target).href);
+      if (next.origin !== target.origin) throw new Error('Cross-origin redirects are not available through requestUrl');
+      if ((response.status === 303 && method !== 'HEAD') ||
+          ((response.status === 301 || response.status === 302) && method === 'POST')) {
+        method = 'GET';
+        body = undefined;
+        headers.delete('content-type');
+      }
+      target = next;
+    }
+
+    const parts = [];
+    let size = 0;
+    if (response.body) {
+      for await (const chunk of response.body) {
+        size += chunk.byteLength;
+        if (size > responseLimit) throw new Error('Response exceeds 32 MiB');
+        parts.push(chunk);
+      }
+    }
+    const resultHeaders = Object.fromEntries(response.headers);
+    delete resultHeaders['set-cookie'];
+    return { status: response.status, headers: resultHeaders, body: Buffer.concat(parts, size).toString('base64') };
+  };
+}
+
+module.exports = { createRequestUrl };

@@ -1,0 +1,267 @@
+const { Buffer } = require('buffer');
+const path = require('path-browserify');
+
+function sync(route, data) {
+  const request = new XMLHttpRequest();
+  request.open(data ? 'POST' : 'GET', '/_local/' + route, false);
+  if (data) {
+    request.setRequestHeader('Content-Type', 'application/json');
+    request.setRequestHeader('X-Vault-UI', '1');
+  }
+  request.send(data && JSON.stringify(data));
+  if (request.status !== 200) throw Error('Local vault service returned ' + request.status);
+  return JSON.parse(request.responseText);
+}
+
+const { vault, version } = sync('config');
+const fs = { constants: { F_OK: 0, R_OK: 4, W_OK: 2 }, promises: {} };
+const operations = ['exists', 'access', 'realpath', 'stat', 'lstat', 'readdir', 'readFile',
+  'writeFile', 'appendFile', 'mkdir', 'rename', 'copyFile', 'unlink', 'rmdir', 'utimes'];
+const decorate = item => ({ ...item, isFile: () => item.file, isDirectory: () => item.directory,
+  isSymbolicLink: () => false, mtime: new Date(item.mtimeMs), ctime: new Date(item.ctimeMs),
+  birthtime: new Date(item.birthtimeMs) });
+
+for (const operation of operations) {
+  const requestArgs = args => {
+    if (operation === 'writeFile' || operation === 'appendFile') {
+      const encoding = typeof args[2] === 'string' ? args[2] : args[2]?.encoding;
+      args[1] = Buffer.from(args[1], encoding).toString('base64');
+    }
+    return { operation, args };
+  };
+  const result = ({ value, error }, args) => {
+    if (error) throw Object.assign(Error(error.message), { code: error.code });
+    if (operation === 'stat' || operation === 'lstat') return decorate(value);
+    if (operation === 'readdir' && args[1]?.withFileTypes) return value.map(decorate);
+    if (operation === 'readFile') {
+      const encoding = typeof args[1] === 'string' ? args[1] : args[1]?.encoding;
+      const buffer = Buffer.from(value, 'base64');
+      return encoding ? buffer.toString(encoding) : buffer;
+    }
+    return value;
+  };
+  fs[operation + 'Sync'] = (...args) => result(sync('fs', requestArgs(args)), args);
+  fs.promises[operation] = async (...args) => {
+    const signal = operation === 'readFile' ? args[1]?.signal : undefined;
+    return result(await requestFile(requestArgs(args), signal), args);
+  };
+  fs[operation] = (...args) => {
+    const callback = args.pop();
+    if (typeof callback !== 'function') throw new TypeError('Expected a filesystem callback');
+    fs.promises[operation](...args).then(
+      value => operation === 'exists' ? callback(value) : callback(null, value),
+      error => operation === 'exists' ? callback(false) : callback(error),
+    );
+  };
+}
+
+async function requestFile(data, signal) {
+  const response = await fetch('/_local/fs', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Vault-UI': '1' },
+    body: JSON.stringify(data),
+    signal,
+  });
+  if (!response.ok) throw Error('Local vault service returned ' + response.status);
+  return response.json();
+}
+
+fs.watch = (directory, options, callback = options) => {
+  const snapshot = async () => {
+    const { value } = await requestFile({ operation: 'watchSnapshot', args: [directory, options?.recursive] });
+    return value ?? {};
+  };
+  let previous;
+  let closed = false;
+  let timer;
+  let listener = typeof callback === 'function' ? callback : null;
+  async function poll() {
+    try {
+      const current = await snapshot();
+      if (!closed && previous) {
+        for (const name of new Set([...Object.keys(previous), ...Object.keys(current)])) {
+          if (current[name] !== previous[name]) {
+            listener?.(Object.hasOwn(current, name) && Object.hasOwn(previous, name) ? 'change' : 'rename', name);
+          }
+        }
+      }
+      previous = current;
+    } catch {
+      // Retry after a transient disconnect or while a directory is being renamed.
+    } finally {
+      if (!closed) timer = setTimeout(poll, 1000);
+    }
+  }
+  void poll();
+  const watcher = {
+    close() { closed = true; clearTimeout(timer); },
+    on(event, handler) { if (event === 'change') listener = handler; return watcher; },
+  };
+  return watcher;
+};
+
+const clipboard = navigator.clipboard;
+const readText = clipboard?.readText.bind(clipboard);
+const writeText = clipboard?.writeText.bind(clipboard);
+const ignore = () => {};
+async function pasteText() {
+  if (!readText) return;
+  const target = document.activeElement;
+  try {
+    const text = await readText();
+    if (document.activeElement === target) document.execCommand('insertText', false, text);
+  } catch {
+    // Clipboard permission is controlled by the browser host.
+  }
+}
+const win = { isFullScreen: () => !!document.fullscreenElement, isFocused: () => document.hasFocus(), setBackgroundColor: ignore, setVibrancy: ignore,
+  setTitle: ignore, maximize: ignore, setFrameZoomLevel: ignore, setMinimumSize: ignore, show: ignore, hide: ignore, setRepresentedFilename: ignore, setDocumentEdited: ignore, on: ignore };
+// The browser host owns minimization. Obsidian can still request focus for the page.
+win.isMinimized = () => false;
+win.focus = () => window.focus();
+const nativeTheme = { removeAllListeners: () => nativeTheme, on: ignore,
+  get shouldUseDarkColors() { return matchMedia('(prefers-color-scheme: dark)').matches; } };
+const session = { availableSpellCheckerLanguages: [], setSpellCheckerLanguages: ignore,
+  setSpellCheckerEnabled: ignore };
+const requestListeners = new Map();
+
+async function bridgeRequest(params) {
+  const { url, method, headers, contentType, body } = params;
+  const bodyBase64 = body == null ? undefined : Buffer.from(body).toString('base64');
+  const response = await fetch('/_local/request-url', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Vault-UI': '1' },
+    body: JSON.stringify({ url, method, headers, contentType, bodyBase64 }),
+  });
+  if (!response.ok) throw new Error('Local requestUrl service returned ' + response.status);
+  const { value, error } = await response.json();
+  if (error) throw new Error(error);
+  const bytes = Buffer.from(value.body, 'base64');
+  return { status: value.status, headers: value.headers,
+    body: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
+}
+
+const electron = {
+  ipcRenderer: {
+    on: ignore,
+    once(channel, listener) { requestListeners.set(channel, listener); },
+    removeListener(channel, listener) {
+      if (requestListeners.get(channel) === listener) requestListeners.delete(channel);
+    },
+    send(channel, reply, params) {
+      if (channel !== 'request-url') {
+        if (channel === 'context-menu') {
+          const listener = requestListeners.get(channel);
+          requestListeners.delete(channel);
+          listener?.(null, null);
+        }
+        return;
+      }
+      const listener = requestListeners.get(reply);
+      requestListeners.delete(reply);
+      if (listener) void bridgeRequest(params).then(
+        value => listener(null, value),
+        error => listener(null, { error }),
+      );
+    },
+    invoke: async () => null,
+    sendSync(channel, arg) {
+      switch (channel) {
+        case 'vault': return { id: 'vault-ui', path: vault };
+        case 'vault-list': return { 'vault-ui': { path: vault } };
+        case 'version': return version;
+        case 'disable-update': return true;
+        case 'policy': return { plugins: true, themes: true, snippets: true };
+        case 'frame': return 'native';
+        case 'file-url': return location.origin + '/_local/resource/';
+        case 'terms': return 'I understand and agree that I am not allowed to distribute the Obsidian application, in any form, without explicit approval from the Obsidian team. I also understand that Obsidian is a registered trademark, and I cannot use it without explicit permission granted by the Obsidian team.';
+        case 'trash':
+          try {
+            const folder = path.join(vault, '.trash');
+            fs.mkdirSync(folder, { recursive: true });
+            fs.renameSync(arg, path.join(folder, Date.now() + '-' + path.basename(arg)));
+            return true;
+          } catch { return false; }
+        default: return null;
+      }
+    },
+  },
+  remote: {
+    nativeTheme,
+    safeStorage: { isEncryptionAvailable: () => false },
+    app: { getVersion: () => version, getLocale: () => navigator.language, getPreferredSystemLanguages: () => navigator.languages, getPath: () => vault },
+    getCurrentWindow: () => win,
+    getCurrentWebContents: () => ({ session, copy: () => document.execCommand('copy'),
+      cut: () => document.execCommand('cut'), paste: pasteText, showDefinitionForSelection: ignore }),
+  },
+  clipboard: { readText: () => readText?.() ?? '', writeText: value => writeText?.(value) },
+  shell: { openExternal: url => { if (/^https?:/i.test(url)) window.open(url, '_blank', 'noopener'); } },
+};
+const modules = {
+  electron, fs, 'fs/promises': fs.promises, 'original-fs': fs, path,
+  url: { pathToFileURL: file => new URL('file://' + file.split('/').map(encodeURIComponent).join('/')) },
+  os: { hostname: () => 'Local browser', version: () => 'Browser', release: () => '', platform: () => 'linux' },
+  crypto: { randomBytes: size => Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(size))) },
+};
+window.Buffer = Buffer;
+window.process = { platform: 'linux', versions: { electron: version, node: '22.0.0' }, env: {}, cwd: () => vault };
+window.require = name => modules[name.replace(/^node:/, '')];
+
+const browserOpen = window.open.bind(window);
+window.open = (url, target, features) => {
+  // Obsidian renders modals inline when the host cannot provide a native child window.
+  if (url === 'about:blank' && features?.split(',').includes('popup')) return null;
+  return browserOpen(url, target, features);
+};
+
+document.addEventListener('versionUpdate', ({ detail }) => {
+  const { pluginName, version } = detail ?? {};
+  const app = window.app;
+  const settings = app?.setting;
+  // Obsidian removes the selected plugin settings tab when the plugin is unloaded.
+  if (typeof pluginName === 'string' && typeof version === 'string' &&
+      settings?.containerEl?.isConnected && !settings.activeTab && settings.lastTabId === pluginName &&
+      app.plugins?.plugins?.[pluginName]?.manifest?.version === version) {
+    settings.openTabById(pluginName);
+  }
+});
+
+// In Obsidian 1.14.4, the autosave timer reads getViewData even during IME composition.
+// Let it save completed edits while keeping the candidate text out of the file.
+document.addEventListener('compositionstart', event => {
+  const editor = event.target.closest?.('.cm-content');
+  const view = window.app?.workspace?.activeLeaf?.view;
+  if (!editor || !view?.contentEl?.contains(editor) || view.getViewType() !== 'markdown') return;
+
+  const file = view.file;
+  const getViewData = view.getViewData;
+  const previous = getViewData.call(view);
+  const readBeforeComposition = () => previous;
+  view.getViewData = readBeforeComposition;
+
+  function restore() {
+    editor.removeEventListener('compositionend', restore);
+    editor.removeEventListener('blur', restore);
+    // CodeMirror handles the final input event before we ask Obsidian to save again.
+    setTimeout(() => {
+      if (view.getViewData !== readBeforeComposition) return;
+      view.getViewData = getViewData;
+      if (view.file === file && getViewData.call(view) !== previous) view.requestSave();
+    }, 0);
+  }
+
+  editor.addEventListener('compositionend', restore);
+  editor.addEventListener('blur', restore);
+}, true);
+
+const note = new URLSearchParams(location.search).get('file');
+if (note) {
+  const boot = setInterval(() => {
+    if (!window.app?.workspace) return;
+    clearInterval(boot);
+    window.app.workspace.onLayoutReady(() => {
+      const file = window.app.vault.getAbstractFileByPath(note);
+      if (file?.extension) window.app.workspace.getLeaf().openFile(file);
+    });
+  }, 50);
+  setTimeout(() => clearInterval(boot), 30000);
+}
