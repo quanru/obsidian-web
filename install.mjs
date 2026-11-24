@@ -16,12 +16,12 @@ function needsLink(destination, target) {
   if (!stat) return true;
   if (stat.isSymbolicLink() &&
       path.resolve(path.dirname(destination), readlinkSync(destination)) === target) return false;
-  throw new Error('安装位置已被占用，请先核对现有文件：' + destination);
+  throw new Error('Check the existing file at the installation path ' + destination);
 }
 
 function install(archive) {
   const [major, minor] = process.versions.node.split('.').map(Number);
-  if (major < 22 || (major === 22 && minor < 16)) throw new Error('需要 Node.js 22.16 或更新版本');
+  if (major < 22 || (major === 22 && minor < 16)) throw new Error('Node.js 22.16 or later is required');
   const targets = links.map(([directory, filename, relative]) => ({
     directory: path.resolve(directory),
     destination: path.resolve(directory, filename),
@@ -31,7 +31,7 @@ function install(archive) {
 
   const prep = spawnSync(path.join(source, 'prepare.sh'), archive ? [archive] : [], { stdio: 'inherit' });
   if (prep.error) throw prep.error;
-  if (prep.status !== 0) throw new Error('Obsidian 运行时准备失败，安装入口尚未创建');
+  if (prep.status !== 0) throw new Error('Could not prepare the Obsidian runtime. Check the error above and rerun the installer.');
 
   const created = [];
   try {
@@ -56,7 +56,7 @@ function install(archive) {
 
 const args = process.argv.slice(2);
 if (args.includes('--help') || args.length > 1 || args.some(argument => argument.startsWith('-'))) {
-  console.log('用法：./install.mjs [Obsidian 1.14.4 的本机 ASAR 路径]');
+  console.log('Usage: ./install.mjs [path to a local Obsidian 1.14.4 ASAR]');
   if (!args.includes('--help')) process.exitCode = 1;
 } else {
   try { install(args[0]); }

@@ -17,15 +17,15 @@ async function main() {
     options: { vault: { type: 'string' }, file: { type: 'string' }, json: { type: 'boolean' } },
   });
   if (!['open', 'connect', 'serve', 'stop'].includes(command) || !values.vault || extra.length) {
-    throw Error('用法: vault-ui open|connect|serve|stop --vault <目录> [--file <相对笔记路径>] [--json]');
+    throw Error('Usage: vault-ui open|connect|serve|stop --vault <directory> [--file <relative-note-path>] [--json]');
   }
   const vault = fs.realpathSync(values.vault);
-  if (!fs.statSync(vault).isDirectory() || vault === path.parse(vault).root) throw Error('请选择笔记库目录');
+  if (!fs.statSync(vault).isDirectory() || vault === path.parse(vault).root) throw Error('Choose a vault directory');
   const home = path.resolve(process.env.VAULT_UI_HOME || path.join(os.homedir(), '.local/share/vault-ui'));
   const assets = path.join(home, 'obsidian-1.14.4');
   const entry = path.join(import.meta.dirname, 'server.cjs');
   if (['open', 'serve'].includes(command) && !fs.existsSync(path.join(assets, 'vault-ui.js'))) {
-    throw Error('请先运行 prepare.sh 安装本地运行时');
+    throw Error('Run prepare.sh to install the local runtime first');
   }
   const hash = createHash('sha256').update('browser-v1:' + vault).digest();
   const dir = path.join(home, 'sessions', hash.toString('hex'));
@@ -34,18 +34,18 @@ async function main() {
   const url = new URL(base);
   let file;
   if (values.file) {
-    if (path.isAbsolute(values.file)) throw Error('--file 需要相对路径');
+    if (path.isAbsolute(values.file)) throw Error('--file requires a relative path');
     const target = fs.realpathSync(path.resolve(vault, values.file));
     file = path.relative(vault, target);
     if (file.startsWith('..' + path.sep) || !/\.md$/i.test(file) || !fs.statSync(target).isFile()) {
-      throw Error('请选择库内已有的 Markdown 笔记');
+      throw Error('Choose an existing Markdown note inside the vault');
     }
     file = file.split(path.sep).join('/');
     url.searchParams.set('file', file);
   }
   function startInTerminal() {
     const args = file ? ' --file ' + shellQuote(file) : '';
-    return Error('这个笔记库的 Obsidian Web 服务尚未启动。请在系统终端运行：\n' +
+    return Error('Obsidian Web is stopped for this vault. Run the following command in your system terminal.\n' +
       '"$HOME/.local/bin/vault-ui" open --vault ' + shellQuote(vault) + args + ' --json');
   }
   const keyPath = path.join(dir, 'key');
@@ -60,7 +60,7 @@ async function main() {
     if (command === 'connect' && error.code === 'ENOENT') throw startInTerminal();
     throw error;
   }
-  if (key.length !== 32) throw Error('服务密钥尚未就绪，请重试');
+  if (key.length !== 32) throw Error('The service key is still being created. Try again.');
   const sign = value => createHmac('sha256', key).update(value).digest('hex');
   async function running() {
     const challenge = randomBytes(16).toString('hex');
@@ -72,7 +72,7 @@ async function main() {
       identity = await response.text();
     } catch (e) { if (e.cause?.code === 'ECONNREFUSED') return false;
       throw e; }
-    if (identity !== sign('identify:' + challenge)) throw Error('端口已被其他服务占用');
+    if (identity !== sign('identify:' + challenge)) throw Error('The port is already in use by another service');
     return true;
   }
   const environment = { VAULT_UI_VAULT: vault, VAULT_UI_ASSETS: assets, PORT: String(port), VAULT_UI_KEY: keyPath };
@@ -88,7 +88,7 @@ async function main() {
         method: 'POST', headers: { authorization: sign('stop'), connection: 'close' },
         redirect: 'error', signal: AbortSignal.timeout(10000),
       });
-      if (!res.ok) throw Error('停止失败');
+      if (!res.ok) throw Error('Could not stop the service');
       for (let i = 0; i < 100; i++) {
         try {
           if (!await running()) return { stopped: true, vault };
@@ -98,7 +98,7 @@ async function main() {
         }
         await delay(100);
       }
-      throw Error('服务仍在退出中');
+      throw Error('The service is still shutting down');
     }
     return { stopped: true, vault };
   }
@@ -127,15 +127,15 @@ async function main() {
     child.unref();
     for (let i = 0; i < 650; i++) {
       if (await running()) break;
-      if (failure || child.exitCode !== null || child.signalCode) throw Error('服务启动失败，请检查 ' + log);
+      if (failure || child.exitCode !== null || child.signalCode) throw Error('The service failed to start. Check ' + log);
       await delay(200);
     }
-    if (!await running()) throw Error('服务尚未就绪，请检查 ' + log);
+    if (!await running()) throw Error('The service is still starting. Check ' + log);
   }
   const response = await fetch(base + '/_local/config', { signal: AbortSignal.timeout(10000), redirect: 'error' });
   const config = response.ok && await response.json();
   if (!config || config.markdownRevisions !== true || config.readinessCheck !== true) {
-    throw Error('正在运行的服务版本较旧。请先保存笔记，再用 vault-ui stop 关闭服务后重新打开。');
+    throw Error('The vault is running an older version. Save your notes, run vault-ui stop for this vault, then reopen it.');
   }
   const readyUrl = new URL('/_local/ready', base);
   if (file) readyUrl.searchParams.set('file', file);
@@ -143,7 +143,7 @@ async function main() {
     headers: { authorization: sign('ready') }, signal: AbortSignal.timeout(10000), redirect: 'error',
   });
   if (!ready.ok) {
-    throw Error('本机服务暂时无法读取 Obsidian 运行时或笔记。若从 WorkBuddy 启动，请在系统终端停止该库的服务后重新打开。');
+    throw Error('The local service could not read the Obsidian runtime or note. If you started it from WorkBuddy, stop and reopen the vault from your system terminal.');
   }
   return { url: url.href, vault, file, reused };
 }

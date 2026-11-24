@@ -1,54 +1,54 @@
 # Obsidian Web
 
-`vault-ui` 提供一个由 AI 客户端内置浏览器打开的本机 URL。页面直接加载用户本机 Obsidian 安装中的原版前端。浏览器兼容层提供编辑器启动、文件读写和插件加载所需的部分 Electron、Node 接口。Node 服务只监听 `127.0.0.1`，编辑直接写回选定的笔记库。
+`vault-ui` opens the frontend from your local Obsidian installation in an AI client's built-in browser. A browser compatibility layer provides the Electron and Node.js APIs needed to start the editor, access files, and load plugins. The Node.js service listens only on `127.0.0.1`, and edits are saved directly to the selected vault.
 
-## 安装
+## Installation
 
-需要 Node.js 22.16 或更新版本、npm 和已安装的 WorkBuddy。macOS 用户请先安装或更新本机 Obsidian 到 1.14.4，再从仓库根目录运行：
+The WorkBuddy setup requires Node.js 22.16 or later, npm, and WorkBuddy. On macOS, install Obsidian 1.14.4, then run this command from the repository root.
 
 ```sh
 ./install.mjs
 ```
 
-安装会读取本机 Obsidian 的 ASAR、准备运行时，并把 CLI 和 Skill 分别链接到 `~/.local/bin/vault-ui` 和 `~/.workbuddy/skills/vault-ui`。首次准备会从 npm 获取构建依赖。安装完成后保留这个仓库目录，再打开 WorkBuddy 的新对话。终端里可直接调用 `~/.local/bin/vault-ui`。
+The installer reads your local Obsidian ASAR, prepares the runtime, and links the CLI and WorkBuddy skill at `~/.local/bin/vault-ui` and `~/.workbuddy/skills/vault-ui`. The first setup downloads build dependencies from npm. Keep this repository directory in place after installation, then start a new chat in WorkBuddy. From a terminal, you can call `~/.local/bin/vault-ui` directly.
 
-可以把其他位置的本机 ASAR 路径传给 `./install.mjs`。运行时默认放在 `~/.local/share/vault-ui`，可用 `VAULT_UI_HOME` 指定。安装验收可以用 `VAULT_UI_BIN_DIR` 和 `VAULT_UI_WORKBUDDY_SKILL_DIR` 指定隔离的链接目录。重复安装会复用指向当前工程的入口，已被其他文件占用的位置会报出具体路径。
+To use a local ASAR from a different location, pass its path to `./install.mjs`. The runtime defaults to `~/.local/share/vault-ui` and can be overridden with `VAULT_UI_HOME`. Use `VAULT_UI_BIN_DIR` and `VAULT_UI_WORKBUDDY_SKILL_DIR` for isolated installation tests. Rerunning the installer reuses links that already point to this checkout. If a destination is occupied, the installer reports its path.
 
-安装只准备本机文件。CLI 首次打开笔记时才启动服务。如果本机安装了开发资源闸门，CLI 会使用它启动服务。可运行 `node --test request-url.test.cjs markdown-write.test.cjs` 检查联网兼容层和保存冲突保护。
+Installation prepares the local runtime. The CLI starts the service on the first `open` and uses the local development resource gate if it is installed. Run `node --test` to check plugin networking and save conflict handling.
 
-## 使用
+## Usage
 
-在 WorkBuddy 打开笔记库目录，输入「用 vault-ui 在旁边打开会议/项目周会.md」。如果服务尚未运行，WorkBuddy 会给出当前库的启动命令。把它复制到系统终端运行一次，再回到对话请 WorkBuddy 打开。之后 WorkBuddy 通过 `vault-ui connect` 复用正在运行的服务，在内置浏览器中打开笔记。同一个 URL 也可交给其他支持本机网页的 AI 客户端。
+Open your vault folder in WorkBuddy and ask, “Use vault-ui to open Meetings/Weekly Sync.md in the side panel.” If the service is stopped, WorkBuddy provides the startup command for that vault. Run it once in your system terminal, then return to the chat and ask WorkBuddy to open the note again. WorkBuddy uses `vault-ui connect` to reuse the running service. You can also open the returned URL in another AI client that supports local web pages.
 
 ```sh
-vault-ui open --vault "/path/to/Notes" --file "会议/项目周会.md" --json
+vault-ui open --vault "/path/to/Notes" --file "Meetings/Weekly Sync.md" --json
 vault-ui stop --vault "/path/to/Notes"
 ```
 
-省略 `--file` 可打开整个库。系统终端中的 `open` 会启动或复用该库的服务。`connect` 只连接并检查已在运行的服务。首次载入已有社区插件的库时，Obsidian 会按原流程询问是否信任该库。服务跨对话运行，使用 `stop` 关闭。前台启动可用 `serve --vault <目录>`。
+Omit `--file` to open the entire vault. In your system terminal, `open` starts or reuses the vault's service. `connect` checks an already running service before returning its URL. Obsidian prompts you to trust a vault with existing community plugins on first load. The service runs across chats until you use `stop`. To run it in the foreground, use `serve --vault <directory>`.
 
-如果 WorkBuddy 提示服务无法读取文件，或侧栏打开后一直空白，请先保存这个库里仍可编辑的笔记，再在 macOS 系统终端运行上面的 `stop` 和 `open` 命令。把 `open` 返回的 URL 交给 WorkBuddy 在侧栏打开。部分 WorkBuddy 环境中，从对话启动的后台进程会在对话任务结束后失去文件访问。CLI 会在返回 URL 前检查前端资源及指定笔记是否可读。
+If WorkBuddy reports that it cannot read files or the side panel stays blank, save any notes that are still editable. Run the `stop` and `open` commands above in your system terminal, then ask WorkBuddy to reconnect. In some WorkBuddy environments, a process started by a chat task may lose file access after the task finishes. The CLI checks that the editor assets and requested note are readable before returning a URL.
 
-## 同时编辑与恢复
+## Concurrent edits and recovery
 
-当浏览器保存一篇读过的 Markdown 笔记时，服务会核对本次保存依据的文件版本。若此时磁盘内容已经改变，原文件会保留，网页改动另存到运行时目录的 `sessions/<会话>/conflicts/`。Obsidian 的保存提示会显示恢复副本的绝对路径。可打开副本，取回需要的段落后再合并。
+When the browser saves a Markdown note it has read, the service checks the file revision used for that edit. If the file on disk has changed, the service keeps that version and writes the browser's changes to a recovery copy under `sessions/<session>/conflicts/` in the runtime directory. The save notice in Obsidian shows the full path to the copy. Open it to recover and merge the changes manually.
 
-这项检查覆盖浏览器发出的已读取笔记保存请求。原生 Obsidian 和外部写入工具仍各自管理保存。多人或多工具同时写同一个文件时，应保留版本历史。
+This check applies to browser saves for notes the browser has already read. Native Obsidian and other tools manage their own writes. Keep version history when multiple people or tools edit the same file.
 
-## 插件联网
+## Plugin networking
 
-内嵌版通过本机服务实现 Obsidian 的 `requestUrl`。默认允许 LifeOS 主备服务域名，支持原样返回 HTTP 状态、响应头和二进制正文。连接自定义 CalDAV 或其他插件服务时，可在启动命令中通过 `VAULT_UI_NETWORK_ORIGINS` 添加以逗号分隔的来源。已运行的服务继续使用启动时的来源配置。
+The embedded editor runs Obsidian's `requestUrl` through the local service. The primary and fallback LifeOS origins are allowed by default. The bridge forwards the HTTP status, response headers, and binary body. To connect a CalDAV server or another plugin service, set `VAULT_UI_NETWORK_ORIGINS` to a comma-separated list when starting the service. A running service keeps its startup configuration.
 
 ```sh
 VAULT_UI_NETWORK_ORIGINS=https://calendar.example.com vault-ui open --vault "/path/to/Notes" --json
 ```
 
-配置只接受来源，包含协议、主机和可选端口。HTTP 仅用于本机回环地址。请求使用显式传入的认证头，不携带浏览器 Cookie，并只跟随同源重定向。
+Each entry consists of a protocol, host, and optional port. Plain HTTP is limited to loopback addresses. The bridge forwards explicitly supplied authentication headers, omits browser cookies, and follows only same-origin redirects.
 
-## MVP 范围
+## MVP scope
 
-- 支持真实库的同步、Promise 和回调式文件调用。文件变更按一秒间隔检测，支持监听子目录。AI 和用户同时编辑同一文件时没有自动合并。
-- 纯文本粘贴使用浏览器剪贴板，权限取决于内置浏览器。
-- Obsidian 的设置等弹窗在面板内显示。原生子窗口、系统钥匙串、外部进程和 Electron 原生模块暂未接入。
-- 只加载可信的库和插件。页面可读写选中的库，符号链接跳过。
-- 运行环境取用户本机安装文件。请按 Obsidian 的分发条款使用这些文件。当前准备脚本面向 macOS 和 Linux。
+- Supports synchronous, Promise-based, and callback-based file operations on the selected vault. File watching checks for changes once per second and supports subdirectories. Concurrent edits require a manual merge.
+- Plain-text paste uses the browser clipboard and depends on the embedded browser's permissions.
+- Dialogs such as Settings open inside the panel. Native child windows, system keychains, external processes, and native Electron modules are outside current support.
+- Use trusted vaults and plugins. The panel can read and write the selected vault and skips symbolic links.
+- The runtime uses files from your installed copy of Obsidian. Follow Obsidian's distribution terms when using those files. The setup script targets macOS and Linux.

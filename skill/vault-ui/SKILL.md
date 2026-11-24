@@ -1,16 +1,20 @@
 ---
 name: vault-ui
-description: 用户要求在当前 AI 客户端内打开 Obsidian 原版编辑器、浏览本地 Obsidian 笔记库或编辑指定 Markdown 笔记时使用。
+description: Open the original Obsidian editor in the current AI client to browse a local vault or edit a specific Markdown note.
 ---
 
-以当前项目目录或用户指定的目录作为 vault。用户指定笔记时，用相对库根目录的文件名调用 CLI，保留空格和中文。用户要求先整理内容时，先保存 Markdown，再打开它。
+Use English by default. Follow an explicit request for a different language.
+
+Use the current project directory or the user-specified directory as the vault. For a specific note, pass its path relative to the vault root and preserve spaces and Unicode. If the user asks you to organize content first, save the Markdown before opening it.
 
 ```sh
 "$HOME/.local/bin/vault-ui" connect --vault "$vault" --file "$file" --json
 ```
 
-只打开库时省略 `--file`。读取成功输出里的 `url`。在 WorkBuddy 里，用内置 `present_files` 把这个 HTTP URL 作为 files 中的唯一项目，cwd 传 vault 的绝对路径；按当前工具 schema 填写说明。其他客户端可用内置浏览器打开这个 URL。回复时附上可点击链接。没有内置预览能力时直接给链接。不要生成静态 HTML 或启动系统浏览器。
+Omit `--file` to open the entire vault. On success, read `url` from the CLI output. In WorkBuddy, call the built-in `present_files` tool with the HTTP URL as the sole entry in `files` and the absolute vault path as `cwd`. Follow the current tool schema for any description. In other clients, use their built-in browser if available. Include a clickable link in the response. If the client has no built-in preview, provide the link directly. Keep the preview in the client or at the provided URL.
 
-服务尚未启动时，把 `connect` 返回的完整终端命令放在代码块里，请用户在系统终端运行后回到当前对话。WorkBuddy 只执行 `connect`，也不要在聊天任务里代为运行 `open` 或 `serve`。如果 CLI 提示无法读取资源或笔记，或用户反馈侧栏一直空白，请提示用户先保存仍可编辑的笔记，再从系统终端对同一个库运行 `vault-ui stop` 和 `vault-ui open`。服务由系统终端启动后，重新用 `connect` 获取链接并打开侧栏。
+If the service is stopped, put the full terminal command returned by `connect` in a code block. Ask the user to run it in their system terminal, then return to the same chat. From a WorkBuddy task, use `connect` to open the vault. The system terminal handles `open` and `serve`.
 
-用户要求停止时，运行 `"$HOME/.local/bin/vault-ui" stop --vault "$vault"`。重新整理面板中编辑过的内容前，先从磁盘重读文件。
+If the CLI cannot read an asset or the note, or the user reports a blank panel, ask them to save any notes that are still editable. Have them run `vault-ui stop` and `vault-ui open` for the same vault in their system terminal. Once the service is running, use `connect` again to get the URL and open the panel.
+
+When the user asks to stop the service, run `"$HOME/.local/bin/vault-ui" stop --vault "$vault"`. Before revising a note the user edited in the panel, reread it from disk.
