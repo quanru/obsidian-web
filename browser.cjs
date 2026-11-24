@@ -157,6 +157,7 @@ function showVaultSwitcher() {
   dialog.dataset.vaultSwitcher = '';
   dialog.className = 'modal mod-narrow';
   dialog.style.color = 'var(--text-normal)';
+  dialog.style.boxShadow = 'var(--shadow-l)';
   dialog.style.fontFamily = 'var(--font-interface)';
   const style = document.createElement('style');
   style.textContent = 'dialog[data-vault-switcher]::backdrop { background: var(--background-modifier-cover); }';
@@ -168,9 +169,12 @@ function showVaultSwitcher() {
   title.className = 'modal-title';
   title.textContent = 'Open another vault';
   const help = document.createElement('p');
-  help.textContent = 'Paste the local URL returned by vault-ui open for the destination vault.';
+  help.style.color = 'var(--text-muted)';
+  help.textContent = 'Paste the local URL from vault-ui open.';
   const input = document.createElement('input');
-  input.type = 'url';
+  input.type = 'text';
+  input.inputMode = 'url';
+  input.spellcheck = false;
   input.required = true;
   input.style.width = '100%';
   input.placeholder = 'http://127.0.0.1:…';
@@ -192,8 +196,9 @@ function showVaultSwitcher() {
   input.oninput = () => input.setCustomValidity('');
   form.onsubmit = async event => {
     event.preventDefault();
-    const url = new URL(input.value);
-    if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' ||
+    const address = input.value.trim();
+    const url = URL.canParse(address) ? new URL(address) : null;
+    if (!url || url.protocol !== 'http:' || url.hostname !== '127.0.0.1' ||
         Number(url.port) < 20000 || Number(url.port) >= 50000 ||
         url.username || url.password || url.pathname !== '/') {
       input.setCustomValidity('Enter the local URL returned by vault-ui open.');
