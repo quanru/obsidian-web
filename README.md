@@ -18,14 +18,14 @@
 
 ## 使用
 
-在 WorkBuddy 打开笔记库目录，输入「用 vault-ui 在旁边打开会议/项目周会.md」。Skill 读取 CLI 返回的 URL，请求 WorkBuddy 的内置浏览器打开。同一个 URL 也可交给其他支持本机网页的 AI 客户端。
+在 WorkBuddy 打开笔记库目录，输入「用 vault-ui 在旁边打开会议/项目周会.md」。如果服务尚未运行，WorkBuddy 会给出当前库的启动命令。把它复制到系统终端运行一次，再回到对话请 WorkBuddy 打开。之后 WorkBuddy 通过 `vault-ui connect` 复用正在运行的服务，在内置浏览器中打开笔记。同一个 URL 也可交给其他支持本机网页的 AI 客户端。
 
 ```sh
 vault-ui open --vault "/path/to/Notes" --file "会议/项目周会.md" --json
 vault-ui stop --vault "/path/to/Notes"
 ```
 
-省略 `--file` 可打开整个库。重复打开同一个库会复用服务。首次载入已有社区插件的库时，Obsidian 会按原流程询问是否信任该库。服务跨对话运行，使用 `stop` 关闭。前台启动可用 `serve --vault <目录>`。
+省略 `--file` 可打开整个库。系统终端中的 `open` 会启动或复用该库的服务。`connect` 只连接并检查已在运行的服务。首次载入已有社区插件的库时，Obsidian 会按原流程询问是否信任该库。服务跨对话运行，使用 `stop` 关闭。前台启动可用 `serve --vault <目录>`。
 
 如果 WorkBuddy 提示服务无法读取文件，或侧栏打开后一直空白，请先保存这个库里仍可编辑的笔记，再在 macOS 系统终端运行上面的 `stop` 和 `open` 命令。把 `open` 返回的 URL 交给 WorkBuddy 在侧栏打开。部分 WorkBuddy 环境中，从对话启动的后台进程会在对话任务结束后失去文件访问。CLI 会在返回 URL 前检查前端资源及指定笔记是否可读。
 

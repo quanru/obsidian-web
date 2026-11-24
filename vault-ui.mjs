@@ -7,20 +7,24 @@ import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 
+function shellQuote(value) {
+  return "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
 async function main() {
   const { positionals: [command, ...extra], values } = parseArgs({
     allowPositionals: true,
     options: { vault: { type: 'string' }, file: { type: 'string' }, json: { type: 'boolean' } },
   });
-  if (!['open', 'serve', 'stop'].includes(command) || !values.vault || extra.length) {
-    throw Error('用法: vault-ui open|serve|stop --vault <目录> [--file <相对笔记路径>] [--json]');
+  if (!['open', 'connect', 'serve', 'stop'].includes(command) || !values.vault || extra.length) {
+    throw Error('用法: vault-ui open|connect|serve|stop --vault <目录> [--file <相对笔记路径>] [--json]');
   }
   const vault = fs.realpathSync(values.vault);
   if (!fs.statSync(vault).isDirectory() || vault === path.parse(vault).root) throw Error('请选择笔记库目录');
   const home = path.resolve(process.env.VAULT_UI_HOME || path.join(os.homedir(), '.local/share/vault-ui'));
   const assets = path.join(home, 'obsidian-1.14.4');
   const entry = path.join(import.meta.dirname, 'server.cjs');
-  if (command !== 'stop' && !fs.existsSync(path.join(assets, 'vault-ui.js'))) {
+  if (['open', 'serve'].includes(command) && !fs.existsSync(path.join(assets, 'vault-ui.js'))) {
     throw Error('请先运行 prepare.sh 安装本地运行时');
   }
   const hash = createHash('sha256').update('browser-v1:' + vault).digest();
@@ -39,11 +43,23 @@ async function main() {
     file = file.split(path.sep).join('/');
     url.searchParams.set('file', file);
   }
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  function startInTerminal() {
+    const args = file ? ' --file ' + shellQuote(file) : '';
+    return Error('这个笔记库的 Obsidian Web 服务尚未启动。请在系统终端运行：\n' +
+      '"$HOME/.local/bin/vault-ui" open --vault ' + shellQuote(vault) + args + ' --json');
+  }
   const keyPath = path.join(dir, 'key');
-  try { fs.writeFileSync(keyPath, randomBytes(32), { mode: 0o600, flag: 'wx' }); }
-  catch (e) { if (e.code !== 'EEXIST') throw e; }
-  const key = fs.readFileSync(keyPath);
+  if (command !== 'connect') {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    try { fs.writeFileSync(keyPath, randomBytes(32), { mode: 0o600, flag: 'wx' }); }
+    catch (e) { if (e.code !== 'EEXIST') throw e; }
+  }
+  let key;
+  try { key = fs.readFileSync(keyPath); }
+  catch (error) {
+    if (command === 'connect' && error.code === 'ENOENT') throw startInTerminal();
+    throw error;
+  }
   if (key.length !== 32) throw Error('服务密钥尚未就绪，请重试');
   const sign = value => createHmac('sha256', key).update(value).digest('hex');
   async function running() {
@@ -87,6 +103,7 @@ async function main() {
     return { stopped: true, vault };
   }
   if (!reused) {
+    if (command === 'connect') throw startInTerminal();
     const gate = path.join(os.homedir(), '.local/bin/dev-gate');
     const remoteGate = path.join(os.homedir(), '.local/share/omarchy-node/gate.py');
     let executable = process.execPath;
