@@ -31,6 +31,8 @@ vault-ui stop --vault "/path/to/Notes"
 
 Omit `--file` to open the entire vault. In your system terminal, `open` starts or reuses the vault's service. `connect` checks an already running service before returning its URL. Obsidian prompts you to trust a vault with existing community plugins on first load. The service runs across chats until you use `stop`. To run it in the foreground, use `serve --vault <directory>`.
 
+To switch vaults in the same panel, click the vault name in the lower-left corner and paste the local URL from the destination vault’s running service. The switcher saves open Markdown notes before navigating.
+
 If WorkBuddy reports that it cannot read files or the side panel stays blank, save any notes that are still editable. Run the `stop` and `open` commands above in your system terminal, then ask WorkBuddy to reconnect. In some WorkBuddy environments, a process started by a chat task may lose file access after the task finishes. The CLI checks that the editor assets and requested note are readable before returning a URL.
 
 ## Concurrent edits and recovery

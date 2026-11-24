@@ -151,6 +151,70 @@ async function bridgeRequest(params) {
     body: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
 }
 
+function showVaultSwitcher() {
+  if (document.querySelector('dialog[data-vault-switcher]')) return;
+  const dialog = document.createElement('dialog');
+  dialog.dataset.vaultSwitcher = '';
+  dialog.setAttribute('aria-label', 'Switch vault');
+  const form = document.createElement('form');
+  const label = document.createElement('label');
+  label.textContent = 'Open another vault';
+  const help = document.createElement('p');
+  help.textContent = 'Paste the local URL returned by vault-ui open for the destination vault.';
+  const input = document.createElement('input');
+  input.type = 'url';
+  input.required = true;
+  input.style.width = '100%';
+  input.placeholder = 'http://127.0.0.1:…';
+  label.append(help, input);
+  const actions = document.createElement('p');
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.textContent = 'Cancel';
+  cancel.onclick = () => dialog.close();
+  const open = document.createElement('button');
+  open.textContent = 'Open vault';
+  open.className = 'mod-cta';
+  actions.append(cancel, ' ', open);
+  form.append(label, actions);
+  dialog.append(form);
+  document.body.append(dialog);
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  input.oninput = () => input.setCustomValidity('');
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const url = new URL(input.value);
+    if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' ||
+        Number(url.port) < 20000 || Number(url.port) >= 50000 ||
+        url.username || url.password || url.pathname !== '/') {
+      input.setCustomValidity('Enter the local URL returned by vault-ui open.');
+      input.reportValidity();
+      return;
+    }
+    open.disabled = true;
+    try {
+      const saves = [];
+      window.app.workspace.iterateAllLeaves(leaf => {
+        if (leaf.view.getViewType() === 'markdown') saves.push(leaf.view.save());
+      });
+      await Promise.all(saves);
+      if (dialog.open) location.assign(url.href);
+    } catch {
+      help.textContent = 'Could not save the current note. Check your edits and try again.';
+      open.disabled = false;
+    }
+  };
+  dialog.showModal();
+  input.focus();
+}
+
+document.addEventListener('click', event => {
+  if (event.target.closest?.('.workspace-drawer-vault-switcher')) {
+    event.stopPropagation();
+    showVaultSwitcher();
+  }
+}, true);
+
 const electron = {
   ipcRenderer: {
     on: ignore,
@@ -177,6 +241,7 @@ const electron = {
     invoke: async () => null,
     sendSync(channel, arg) {
       switch (channel) {
+        case 'starter': showVaultSwitcher(); return null;
         case 'vault': return { id: 'vault-ui', path: vault };
         case 'vault-list': return { 'vault-ui': { path: vault } };
         case 'version': return version;
