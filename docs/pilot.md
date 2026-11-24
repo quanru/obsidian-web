@@ -4,7 +4,7 @@ Run this walkthrough with two or three people who have not worked on the project
 
 ## Set up a test vault
 
-Use Node.js 22.16 or later, npm, WorkBuddy, and Obsidian 1.14.4. From the repository root, run the following in a macOS terminal. This creates a temporary vault outside your real notes.
+Use Node.js 22.16 or later, npm, and WorkBuddy. The installer fetches the Obsidian 1.14.4 runtime if needed. Native Obsidian is required for the desktop comparison in step 5. From the repository root, run the following in a macOS terminal. This creates a temporary vault outside your real notes.
 
 ```sh
 ./install.mjs

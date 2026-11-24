@@ -1,18 +1,20 @@
 # Obsidian Web
 
-`vault-ui` opens the frontend from your local Obsidian installation in an AI client's built-in browser. A browser compatibility layer provides the Electron and Node.js APIs needed to start the editor, access files, and load plugins. The Node.js service listens only on `127.0.0.1`, and edits are saved directly to the selected vault.
+`vault-ui` opens the Obsidian frontend in an AI client's built-in browser. A browser compatibility layer provides the Electron and Node.js APIs needed to start the editor, access files, and load plugins. The Node.js service listens only on `127.0.0.1`, and edits are saved directly to the selected vault.
 
 ## Installation
 
-The WorkBuddy setup requires Node.js 22.16 or later, npm, and WorkBuddy. On macOS, install Obsidian 1.14.4, then run this command from the repository root.
+The WorkBuddy setup requires Node.js 22.16 or later, npm, and WorkBuddy. Run this command from the repository root.
 
 ```sh
 ./install.mjs
 ```
 
-The installer reads your local Obsidian ASAR, prepares the runtime, and links the CLI and WorkBuddy skill at `~/.local/bin/vault-ui` and `~/.workbuddy/skills/vault-ui`. The first setup downloads build dependencies from npm. Keep this repository directory in place after installation, then start a new chat in WorkBuddy. From a terminal, you can call `~/.local/bin/vault-ui` directly.
+The installer uses a local Obsidian 1.14.4 ASAR if available. Otherwise it downloads the pinned archive directly from the [official Obsidian release](https://github.com/obsidianmd/obsidian-releases/releases/tag/v1.14.4), verifies its SHA-256, and caches it under `~/.local/share/vault-ui/archives/`. The archive is about 8.8 MiB. Later installs can reuse the cache. To supply the runtime yourself, pass a local `.asar` or the official `.asar.gz` to `./install.mjs`.
 
-To use a local ASAR from a different location, pass its path to `./install.mjs`. The runtime defaults to `~/.local/share/vault-ui` and can be overridden with `VAULT_UI_HOME`. Use `VAULT_UI_BIN_DIR` and `VAULT_UI_WORKBUDDY_SKILL_DIR` for isolated installation tests. Rerunning the installer reuses links that already point to this checkout. If a destination is occupied, the installer reports its path.
+The installer links the CLI and WorkBuddy skill at `~/.local/bin/vault-ui` and `~/.workbuddy/skills/vault-ui`. The first setup also downloads build dependencies from npm. With the runtime archive and npm dependencies already cached, use `npm_config_offline=true ./install.mjs` to install without npm network requests. Keep this repository directory in place after installation, then start a new chat in WorkBuddy.
+
+Override the runtime and archive cache location with `VAULT_UI_HOME`. Use `VAULT_UI_BIN_DIR` and `VAULT_UI_WORKBUDDY_SKILL_DIR` for isolated installation tests. Rerunning the installer reuses links that already point to this checkout. If a destination is occupied, the installer reports its path.
 
 Installation prepares the local runtime. The CLI starts the service on the first `open` and uses the local development resource gate if it is installed. Run `node --test` to check plugin networking and save conflict handling.
 
@@ -53,4 +55,4 @@ Each entry consists of a protocol, host, and optional port. Plain HTTP is limite
 - Plain-text paste uses the browser clipboard and depends on the embedded browser's permissions.
 - Dialogs such as Settings open inside the panel. Native child windows, system keychains, external processes, and native Electron modules are outside current support.
 - Use trusted vaults and plugins. The panel can read and write the selected vault and skips symbolic links.
-- The runtime uses files from your installed copy of Obsidian. Follow Obsidian's distribution terms when using those files. The setup script targets macOS and Linux.
+- The runtime uses files from Obsidian. Follow [Obsidian's terms](https://obsidian.md/terms) when using those files. The setup script targets macOS and Linux.

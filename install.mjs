@@ -56,7 +56,7 @@ function install(archive) {
 
 const args = process.argv.slice(2);
 if (args.includes('--help') || args.length > 1 || args.some(argument => argument.startsWith('-'))) {
-  console.log('Usage: ./install.mjs [path to a local Obsidian 1.14.4 ASAR]');
+  console.log('Usage: ./install.mjs [path to an Obsidian 1.14.4 .asar or official .asar.gz]');
   if (!args.includes('--help')) process.exitCode = 1;
 } else {
   try { install(args[0]); }
