@@ -18,6 +18,8 @@ Installation prepares the local runtime. The CLI starts the service on the first
 
 ## Usage
 
+[macOS and WorkBuddy pilot walkthrough](docs/pilot.md)
+
 Open your vault folder in WorkBuddy and ask, “Use vault-ui to open Meetings/Weekly Sync.md in the side panel.” If the service is stopped, WorkBuddy provides the startup command for that vault. Run it once in your system terminal, then return to the chat and ask WorkBuddy to open the note again. WorkBuddy uses `vault-ui connect` to reuse the running service. You can also open the returned URL in another AI client that supports local web pages.
 
 ```sh
