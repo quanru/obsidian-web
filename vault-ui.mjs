@@ -116,8 +116,17 @@ async function main() {
     if (!await running()) throw Error('服务尚未就绪，请检查 ' + log);
   }
   const response = await fetch(base + '/_local/config', { signal: AbortSignal.timeout(10000), redirect: 'error' });
-  if (!response.ok || (await response.json()).markdownRevisions !== true) {
+  const config = response.ok && await response.json();
+  if (!config || config.markdownRevisions !== true || config.readinessCheck !== true) {
     throw Error('正在运行的服务版本较旧。请先保存笔记，再用 vault-ui stop 关闭服务后重新打开。');
+  }
+  const readyUrl = new URL('/_local/ready', base);
+  if (file) readyUrl.searchParams.set('file', file);
+  const ready = await fetch(readyUrl, {
+    headers: { authorization: sign('ready') }, signal: AbortSignal.timeout(10000), redirect: 'error',
+  });
+  if (!ready.ok) {
+    throw Error('本机服务暂时无法读取 Obsidian 运行时或笔记。若从 WorkBuddy 启动，请在系统终端停止该库的服务后重新打开。');
   }
   return { url: url.href, vault, file, reused };
 }

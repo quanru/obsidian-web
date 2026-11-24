@@ -120,6 +120,13 @@ function json(res, payload) {
   res.end(JSON.stringify(payload));
 }
 
+function checkReadable(file) {
+  if (!fs.statSync(file).isFile()) throw Error('Expected a file');
+  const fd = fs.openSync(file, 'r');
+  try { fs.readSync(fd, Buffer.alloc(1), 0, 1, 0); }
+  finally { fs.closeSync(fd); }
+}
+
 const server = http.createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -141,7 +148,23 @@ const server = http.createServer(async (req, res) => {
         res.setHeader('Connection', 'close');
         res.end('stopping', () => server.close()); return;
       case '/_local/config':
-        json(res, { version, vault: virtualRoot, markdownRevisions: true }); return;
+        json(res, { version, vault: virtualRoot, markdownRevisions: true, readinessCheck: true }); return;
+      case '/_local/ready': {
+        if (req.method !== 'GET' || req.headers.authorization !== sign('ready')) {
+          res.writeHead(403).end(); return;
+        }
+        try {
+          checkReadable(path.join(assets, 'vault-ui.js'));
+          checkReadable(path.join(assets, 'app.js'));
+          fs.readdirSync(vault);
+          const file = url.searchParams.get('file');
+          if (file !== null) checkReadable(localFile(virtualRoot + '/' + file));
+          res.writeHead(204).end();
+        } catch {
+          res.writeHead(503).end();
+        }
+        return;
+      }
       case '/_local/request-url': {
         if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-vault-ui'] !== '1') {
           res.writeHead(403).end(); return;
