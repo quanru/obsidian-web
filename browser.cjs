@@ -358,6 +358,13 @@ const electron = {
   shell: { openExternal: url => { if (/^https?:/i.test(url)) window.open(url, '_blank', 'noopener'); } },
 };
 const modules = {
+  util: { deprecate(fn, message) {
+    let warned = false;
+    return function(...args) {
+      if (!warned) { warned = true; console.warn(message); }
+      return new.target ? Reflect.construct(fn, args, new.target) : Reflect.apply(fn, this, args);
+    };
+  } },
   electron, fs, 'fs/promises': fs.promises, 'original-fs': fs, path,
   url: { pathToFileURL: file => new URL('file://' + file.split('/').map(encodeURIComponent).join('/')) },
   os: { hostname: () => 'Local browser', version: () => 'Browser', release: () => '', platform: () => 'linux' },
