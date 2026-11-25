@@ -13,7 +13,7 @@ function sync(route, data) {
   return JSON.parse(request.responseText);
 }
 
-const { vault, version, metadataBatch, nativeWatch, pathSwitch } = sync('config');
+const { vault, version, metadataBatch, readBatch, nativeWatch, pathSwitch } = sync('config');
 const { createFileQueue } = require('./fs-queue.cjs');
 const fs = { constants: { F_OK: 0, R_OK: 4, W_OK: 2 }, promises: {} };
 const markdownRevisions = new Map();
@@ -76,6 +76,42 @@ const requestFile = createFileQueue(async (route, data, signal) => {
   if (!response.ok) throw Error('Local vault service returned ' + response.status);
   return response.json();
 }, metadataBatch);
+
+// Consecutive Markdown reads may share one adapter queue entry. Every other
+// queued operation closes the group so writes and renames keep their ordering.
+const readGroups = new WeakMap();
+window.vaultWebEndReadGroup = adapter => readGroups.delete(adapter);
+if (readBatch) window.vaultWebRead = (adapter, note) => {
+  let group = readGroups.get(adapter);
+  if (!group || group.length === 32) {
+    group = [];
+    const run = adapter.queue(async () => {
+      if (readGroups.get(adapter) === group) readGroups.delete(adapter);
+      const paths = group.map(item => adapter.getFullPath(item.note));
+      const response = await fetch('/_local/read-batch', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Vault-UI': '1' },
+        body: JSON.stringify(paths),
+      });
+      if (!response.ok) throw Error('Local vault read failed: ' + response.status);
+      const rows = await response.json();
+      if (rows.length !== paths.length) throw Error('Incomplete vault read');
+      await Promise.all(rows.map(async (row, i) => {
+        const item = group[i];
+        try {
+          if (row.error) throw Object.assign(Error(row.error), { code: row.error });
+          if (row.single) item.resolve(await fs.promises.readFile(paths[i], 'utf8'));
+          else {
+            if (row.revision) markdownRevisions.set(path.normalize(paths[i]), row.revision);
+            item.resolve(row.text);
+          }
+        } catch (error) { item.reject(error); }
+      }));
+    });
+    readGroups.set(adapter, group);
+    run.catch(error => { for (const item of group) item.reject(error); });
+  }
+  return new Promise((resolve, reject) => group.push({ note, resolve, reject }));
+};
 
 fs.watch = (directory, options, callback = options) => {
   const snapshot = async () => {

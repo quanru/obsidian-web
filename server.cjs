@@ -156,7 +156,7 @@ const server = http.createServer(async (req, res) => {
         res.setHeader('Connection', 'close');
         res.end('stopping', () => { server.close(); server.closeAllConnections(); }); return;
       case '/_local/config':
-        json(res, { version, vault: virtualRoot, markdownRevisions: true, readinessCheck: true, metadataBatch: true, nativeWatch: true, pathSwitch: true }); return;
+        json(res, { version, vault: virtualRoot, markdownRevisions: true, readinessCheck: true, metadataBatch: true, readBatch: true, nativeWatch: true, pathSwitch: true }); return;
       case '/_local/ready': {
         if (req.method !== 'GET' || req.headers.authorization !== sign('ready')) {
           res.writeHead(403).end(); return;
@@ -201,6 +201,35 @@ const server = http.createServer(async (req, res) => {
         res.on('close', () => watcher.close());
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
         res.write(': ready\n\n');
+        return;
+      }
+      case '/_local/read-batch': {
+        if (req.method !== 'POST' || req.headers['x-vault-ui'] !== '1') {
+          res.writeHead(403).end(); return;
+        }
+        const paths = await jsonBody(req);
+        if (!Array.isArray(paths) || paths.length > 32) { res.writeHead(400).end(); return; }
+        json(res, await Promise.all(paths.map(async name => {
+          let handle;
+          try {
+            if (typeof name !== 'string' || !/\.md$/i.test(name)) return { error: 'EINVAL' };
+            handle = await fs.promises.open(localFile(name), 'r');
+            const stat = await handle.stat();
+            if (!stat.isFile()) return { error: 'EINVAL' };
+            if (stat.size > 65536) return { single: true };
+            const buffer = Buffer.alloc(stat.size + 1);
+            let length = 0;
+            while (length < buffer.length) {
+              const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
+              if (!bytesRead) break;
+              length += bytesRead;
+            }
+            if (length !== stat.size) return { single: true };
+            const bytes = buffer.subarray(0, length);
+            return { text: bytes.toString('utf8'), revision: revision(bytes) };
+          } catch (error) { return { error: error.code || 'EIO' }; }
+          finally { await handle?.close(); }
+        })));
         return;
       }
       case '/_local/metadata': {
