@@ -4,6 +4,11 @@
 
 The npm package is `@life-os/obsidian-web`. Existing scripts can continue using the `vault-ui` command.
 
+You can use this CLI and its WorkBuddy Skill on their own. If you already use
+the [LifeOS Skill](https://github.com/quanru/lifeos-skill), ask it to open
+your vault in Obsidian Web. The LifeOS Skill can remember an editor for each
+vault and also supports the Aino Web workspace.
+
 ## Installation
 
 The WorkBuddy setup requires Node.js 22.16 or later, npm, and WorkBuddy. To install a packed copy, run the following commands.
