@@ -14,7 +14,13 @@ const host = '127.0.0.1:' + port;
 const origin = 'http://' + host;
 const key = fs.readFileSync(keyFile);
 const sign = value => createHmac('sha256', key).update(value).digest('hex');
-const requestUrl = createRequestUrl(process.env.VAULT_UI_NETWORK_ORIGINS);
+// This file belongs to the local operator, outside the browser-accessible vault.
+const grantFile = path.join(path.dirname(keyFile), 'read-origins.json');
+const readOrigins = fs.existsSync(grantFile) ? JSON.parse(fs.readFileSync(grantFile, 'utf8')) : [];
+if (!Array.isArray(readOrigins) || !readOrigins.every(s => typeof s === 'string' && !s.includes(','))) {
+  throw Error('Expected an array of exact origins in read-origins.json');
+}
+const requestUrl = createRequestUrl(process.env.VAULT_UI_NETWORK_ORIGINS, readOrigins.join(','));
 const version = require(path.join(assets, 'package.json')).version;
 const index = fs.readFileSync(path.join(assets, 'index.html'), 'utf8')
   .replace('<body class="theme-dark">', '<body class="theme-dark"><script src="/vault-ui.js"></script>');
@@ -59,23 +65,23 @@ function watchSnapshot(directory, recursive) {
   return snapshot;
 }
 
-function fsCall(operation, args, expectedRevision) {
+async function fsCall(operation, args, expectedRevision) {
   if (!Array.isArray(args)) throw Error('Expected filesystem arguments');
   let file;
   try { file = localFile(args[0]); }
   catch (error) { if (operation === 'exists') return false; throw error; }
   switch (operation) {
     case 'exists': return fs.existsSync(file);
-    case 'access': fs.accessSync(file); return null;
-    case 'realpath': fs.accessSync(file); return args[0];
+    case 'access': await fs.promises.access(file); return null;
+    case 'realpath': await fs.promises.access(file); return args[0];
     case 'stat':
     case 'lstat': {
-      const stat = fs.statSync(file);
+      const stat = await fs.promises.stat(file);
       return { size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, birthtimeMs: stat.birthtimeMs,
         file: stat.isFile(), directory: stat.isDirectory() };
     }
     case 'readdir': {
-      const entries = fs.readdirSync(file, { withFileTypes: true }).filter(entry => !entry.isSymbolicLink());
+      const entries = (await fs.promises.readdir(file, { withFileTypes: true })).filter(entry => !entry.isSymbolicLink());
       return args[1]?.withFileTypes
         ? entries.map(entry => ({ name: entry.name, file: entry.isFile(), directory: entry.isDirectory() }))
         : entries.map(entry => entry.name);
@@ -83,7 +89,7 @@ function fsCall(operation, args, expectedRevision) {
     case 'watchSnapshot':
       return watchSnapshot(file, args[1] === true);
     case 'readFile': {
-      const bytes = fs.readFileSync(file);
+      const bytes = await fs.promises.readFile(file);
       return { value: bytes.toString('base64'), revision: /\.md$/i.test(file) ? revision(bytes) : undefined };
     }
     case 'writeFile': {
@@ -203,11 +209,15 @@ const server = http.createServer(async (req, res) => {
         }
         const batch = await jsonBody(req);
         if (!Array.isArray(batch) || batch.length > 128) { res.writeHead(400).end(); return; }
-        json(res, batch.map(({ operation, args }) => {
-          if (!metadata.has(operation)) return { error: { code: 'EINVAL', message: 'Expected metadata operation' } };
-          try { return { value: fsCall(operation, args) }; }
-          catch (e) { return { error: { code: e.code, message: e.code || 'Could not read metadata' } }; }
-        }));
+        const results = [];
+        for (let i = 0; i < batch.length; i += 8) {
+          results.push(...await Promise.all(batch.slice(i, i + 8).map(async ({ operation, args }) => {
+            if (!metadata.has(operation)) return { error: { code: 'EINVAL', message: 'Expected metadata operation' } };
+            try { return { value: await fsCall(operation, args) }; }
+            catch (e) { return { error: { code: e.code, message: e.code || 'Could not read metadata' } }; }
+          })));
+        }
+        json(res, results);
         return;
       }
       case '/_local/fs': {
@@ -216,7 +226,7 @@ const server = http.createServer(async (req, res) => {
         }
         const { operation, args, expectedRevision } = await jsonBody(req);
         try {
-          const result = fsCall(operation, args, expectedRevision);
+          const result = await fsCall(operation, args, expectedRevision);
           json(res, operation === 'readFile' || operation === 'writeFile' ? result : { value: result });
         } catch (error) {
           json(res, { error: { code: error.code, message: error.code === 'ESTALE' ? error.message : error.code ?? error.message } });

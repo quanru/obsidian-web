@@ -20,8 +20,8 @@ function parseTarget(value) {
   return target;
 }
 
-function createRequestUrl(configuredOrigins = '') {
-  const allowed = new Set(LIFEOS_ORIGINS);
+function originSet(configuredOrigins) {
+  const allowed = new Set();
   for (const value of configuredOrigins.split(',').map(origin => origin.trim()).filter(Boolean)) {
     const target = parseTarget(value);
     if (target.pathname !== '/' || target.search || target.hash) {
@@ -33,10 +33,20 @@ function createRequestUrl(configuredOrigins = '') {
     allowed.add(target.origin);
   }
 
+  return allowed;
+}
+
+function createRequestUrl(configuredOrigins = '', readOrigins = '') {
+  const allowed = new Set([...LIFEOS_ORIGINS, ...originSet(configuredOrigins)]);
+  const readable = originSet(readOrigins);
+  const readMethods = new Set(['GET', 'HEAD', 'OPTIONS', 'PROPFIND', 'REPORT']);
   return async ({ url, method = 'GET', contentType, headers: sourceHeaders, bodyBase64 }) => {
     let target = parseTarget(url);
-    if (!allowed.has(target.origin)) throw new Error('Request origin is not configured in VAULT_UI_NETWORK_ORIGINS');
     method = method.toUpperCase();
+    if (!allowed.has(target.origin)) {
+      if (!readable.has(target.origin)) throw new Error('Request origin is not configured in VAULT_UI_NETWORK_ORIGINS');
+      if (!readMethods.has(method)) throw new Error('This vault has read-only access to the request origin');
+    }
     const headers = new Headers(sourceHeaders);
     for (const name of Array.from(headers.keys())) {
       if (restrictedHeaders.has(name) || name.startsWith('sec-') || name.startsWith('proxy-')) headers.delete(name);

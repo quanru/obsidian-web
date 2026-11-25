@@ -23,6 +23,11 @@ test('requestUrl forwards approved requests and rejects cross-origin redirects',
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
     const origin = 'http://127.0.0.1:' + server.address().port;
+    const reader = createRequestUrl('', origin);
+    assert.equal((await reader({ url: origin, method: 'REPORT' })).status, 207);
+    for (const method of ['PUT', 'DELETE', 'POST', 'PROPPATCH', 'MKCALENDAR']) {
+      await assert.rejects(reader({ url: origin, method }), /read-only/);
+    }
     const request = createRequestUrl(origin);
     const response = await request({
       url: origin + '/redirect',

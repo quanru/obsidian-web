@@ -66,6 +66,13 @@ This check applies to browser saves for notes the browser has already read. Nati
 
 ## Plugin networking
 
+A local operator can grant read-only CalDAV access to one vault. In its runtime
+session directory (the directory containing that vault's service key), place a
+`read-origins.json` file containing an array of exact HTTPS origins, for example
+`["https://calendar.example.com"]`. Restart that vault's service to apply the
+change. The grant permits GET, HEAD, OPTIONS, PROPFIND and REPORT. A full-access
+origin configured separately also permits writes.
+
 The embedded editor runs Obsidian's `requestUrl` through the local service. The primary and fallback LifeOS origins are allowed by default. The bridge forwards the HTTP status, response headers, and binary body. To connect a CalDAV server or another plugin service, set `VAULT_UI_NETWORK_ORIGINS` to a comma-separated list when starting the service. A running service keeps its startup configuration.
 
 ```sh
