@@ -11,15 +11,15 @@ vault and also supports the Aino Web workspace.
 
 ## Installation
 
-The WorkBuddy setup requires Node.js 22.16 or later, npm, and WorkBuddy. To install a packed copy, run the following commands.
+On macOS or Linux, install the CLI with Node.js 22.16 or later and npm, then prepare the local editor. Setup also installs the WorkBuddy Skill.
 
 ```sh
-npm install -g ./life-os-obsidian-web-0.1.0.tgz
+npm install -g @life-os/obsidian-web
 obsidian-web setup
 obsidian-web --help
 ```
 
-Build the tarball with `npm pack` from the repository root. The package uses the same `@life-os` scope as the LifeOS CLI. For checkout-based installation, run the following command from the repository root.
+For local testing, install a tarball with `npm install -g ./life-os-obsidian-web-0.1.0.tgz`. Build the tarball with `npm pack` from the repository root. The package uses the same `@life-os` scope as the LifeOS CLI. For checkout-based installation, run the following command from the repository root.
 
 ```sh
 ./install.mjs

@@ -32,7 +32,7 @@ function install(archive) {
   }));
   for (const { destination, target } of targets) needsLink(destination, target);
 
-  const prep = spawnSync(path.join(source, 'prepare.sh'), archive ? [archive] : [], { stdio: 'inherit' });
+  const prep = spawnSync('sh', [path.join(source, 'prepare.sh'), ...(archive ? [archive] : [])], { stdio: 'inherit' });
   if (prep.error) throw prep.error;
   if (prep.status !== 0) throw new Error('Could not prepare the Obsidian runtime. Check the error above and rerun the installer.');
 
