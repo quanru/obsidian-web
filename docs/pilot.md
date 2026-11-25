@@ -18,7 +18,7 @@ Keep this terminal open so the following commands can use `$pilot_vault`.
 
 ## Open, edit, and reconnect
 
-1. Open the printed vault folder in a new WorkBuddy task. Ask, “Use vault-ui to open Weekly Sync.md in the side panel.” WorkBuddy should give you a terminal command on the first attempt.
+1. Open the printed vault folder in a new WorkBuddy task. Ask, “Use obsidian-web to open Weekly Sync.md in the side panel.” WorkBuddy should give you a terminal command on the first attempt.
 2. Run the command it gives you in your system terminal. Return to the same chat and ask WorkBuddy to open the note again. Append `Saved from WorkBuddy.` to the note in the side panel.
 3. In the terminal, run `cat "$pilot_vault/Weekly Sync.md"` and confirm the new line is on disk.
 4. Start a second WorkBuddy chat in the same vault. Ask it to open the same note. Confirm the panel shows your edit without another terminal startup.
@@ -37,7 +37,7 @@ The exercise sends a stale save through the same local API that the editor uses 
 When finished, close the test vault in native Obsidian and run:
 
 ```sh
-"$HOME/.local/bin/vault-ui" stop --vault "$pilot_vault"
+"$HOME/.local/bin/obsidian-web" stop --vault "$pilot_vault"
 ```
 
 ## Record one result per participant

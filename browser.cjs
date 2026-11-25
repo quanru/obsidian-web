@@ -170,7 +170,7 @@ function showVaultSwitcher() {
   title.textContent = 'Open another vault';
   const help = document.createElement('p');
   help.style.color = 'var(--text-muted)';
-  help.textContent = 'Paste the local URL from vault-ui open.';
+  help.textContent = 'Paste the local URL from obsidian-web open.';
   const input = document.createElement('input');
   input.type = 'text';
   input.inputMode = 'url';
@@ -201,7 +201,7 @@ function showVaultSwitcher() {
     if (!url || url.protocol !== 'http:' || url.hostname !== '127.0.0.1' ||
         Number(url.port) < 20000 || Number(url.port) >= 50000 ||
         url.username || url.password || url.pathname !== '/') {
-      input.setCustomValidity('Enter the local URL returned by vault-ui open.');
+      input.setCustomValidity('Enter the local URL returned by obsidian-web open.');
       input.reportValidity();
       return;
     }

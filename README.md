@@ -1,15 +1,17 @@
 # Obsidian Web
 
-`vault-ui` opens the Obsidian frontend in an AI client's built-in browser. A browser compatibility layer provides the Electron and Node.js APIs needed to start the editor, access files, and load plugins. The Node.js service listens only on `127.0.0.1`, and edits are saved directly to the selected vault.
+`obsidian-web` opens the Obsidian frontend in an AI client's built-in browser. A browser compatibility layer provides the Electron and Node.js APIs needed to start the editor, access files, and load plugins. The Node.js service listens only on `127.0.0.1`, and edits are saved directly to the selected vault.
+
+The npm package is `@life-os/obsidian-web`. Existing scripts can continue using the `vault-ui` command.
 
 ## Installation
 
 The WorkBuddy setup requires Node.js 22.16 or later, npm, and WorkBuddy. To install a packed copy, run the following commands.
 
 ```sh
-npm install -g ./life-os-vault-ui-0.1.0.tgz
-vault-ui setup
-vault-ui --help
+npm install -g ./life-os-obsidian-web-0.1.0.tgz
+obsidian-web setup
+obsidian-web --help
 ```
 
 Build the tarball with `npm pack` from the repository root. The package uses the same `@life-os` scope as the LifeOS CLI. For checkout-based installation, run the following command from the repository root.
@@ -20,7 +22,7 @@ Build the tarball with `npm pack` from the repository root. The package uses the
 
 The installer uses a local Obsidian 1.14.4 ASAR if available. Otherwise it downloads the pinned archive directly from the [official Obsidian release](https://github.com/obsidianmd/obsidian-releases/releases/tag/v1.14.4), verifies its SHA-256, and caches it under `~/.local/share/vault-ui/archives/`. The archive is about 8.8 MiB. Later installs can reuse the cache. To supply the runtime yourself, pass a local `.asar` or the official `.asar.gz` to `./install.mjs`.
 
-The installer links the CLI and WorkBuddy skill at `~/.local/bin/vault-ui` and `~/.workbuddy/skills/vault-ui`. The first setup also downloads build dependencies from npm. With the runtime archive and npm dependencies already cached, use `npm_config_offline=true ./install.mjs` to install without npm network requests. Keep this repository directory in place after installation, then start a new chat in WorkBuddy.
+The installer links the CLI and WorkBuddy skill at `~/.local/bin/obsidian-web` and `~/.workbuddy/skills/obsidian-web`. The first setup also downloads build dependencies from npm. With the runtime archive and npm dependencies already cached, use `npm_config_offline=true ./install.mjs` to install without npm network requests. Keep this repository directory in place after installation, then start a new chat in WorkBuddy.
 
 Override the runtime and archive cache location with `VAULT_UI_HOME`. Use `VAULT_UI_BIN_DIR` and `VAULT_UI_WORKBUDDY_SKILL_DIR` for isolated installation tests. Rerunning the installer reuses links that already point to this checkout. If a destination is occupied, the installer reports its path.
 
@@ -30,11 +32,11 @@ Installation prepares the local runtime. The CLI starts the service on the first
 
 [macOS and WorkBuddy pilot walkthrough](docs/pilot.md)
 
-Open your vault folder in WorkBuddy and ask, “Use vault-ui to open Meetings/Weekly Sync.md in the side panel.” If the service is stopped, WorkBuddy provides the startup command for that vault. Run it once in your system terminal, then return to the chat and ask WorkBuddy to open the note again. WorkBuddy uses `vault-ui connect` to reuse the running service. You can also open the returned URL in another AI client that supports local web pages.
+Open your vault folder in WorkBuddy and ask, “Use obsidian-web to open Meetings/Weekly Sync.md in the side panel.” If the service is stopped, WorkBuddy provides the startup command for that vault. Run it once in your system terminal, then return to the chat and ask WorkBuddy to open the note again. WorkBuddy uses `obsidian-web connect` to reuse the running service. You can also open the returned URL in another AI client that supports local web pages.
 
 ```sh
-vault-ui open --vault "/path/to/Notes" --file "Meetings/Weekly Sync.md" --json
-vault-ui stop --vault "/path/to/Notes"
+obsidian-web open --vault "/path/to/Notes" --file "Meetings/Weekly Sync.md" --json
+obsidian-web stop --vault "/path/to/Notes"
 ```
 
 Omit `--file` to open the entire vault. In your system terminal, `open` starts or reuses the vault's service. `connect` checks an already running service before returning its URL. Obsidian prompts you to trust a vault with existing community plugins on first load. The service runs across chats until you use `stop`. To run it in the foreground, use `serve --vault <directory>`.
@@ -54,7 +56,7 @@ This check applies to browser saves for notes the browser has already read. Nati
 The embedded editor runs Obsidian's `requestUrl` through the local service. The primary and fallback LifeOS origins are allowed by default. The bridge forwards the HTTP status, response headers, and binary body. To connect a CalDAV server or another plugin service, set `VAULT_UI_NETWORK_ORIGINS` to a comma-separated list when starting the service. A running service keeps its startup configuration.
 
 ```sh
-VAULT_UI_NETWORK_ORIGINS=https://calendar.example.com vault-ui open --vault "/path/to/Notes" --json
+VAULT_UI_NETWORK_ORIGINS=https://calendar.example.com obsidian-web open --vault "/path/to/Notes" --json
 ```
 
 Each entry consists of a protocol, host, and optional port. Plain HTTP is limited to loopback addresses. The bridge forwards explicitly supplied authentication headers, omits browser cookies, and follows only same-origin redirects.

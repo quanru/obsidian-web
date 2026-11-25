@@ -14,7 +14,7 @@ function shellQuote(value) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.length === 1 && ['--help', '-h'].includes(args[0])) {
-    console.log('Usage: vault-ui setup [archive]\n       vault-ui open|connect|serve|stop --vault <directory> [--file <note>] [--json]');
+    console.log('Usage: obsidian-web setup [archive]\n       obsidian-web open|connect|serve|stop --vault <directory> [--file <note>] [--json]');
     return;
   }
   if (args.length === 1 && args[0] === '--version') {
@@ -34,7 +34,7 @@ async function main() {
     options: { vault: { type: 'string' }, file: { type: 'string' }, json: { type: 'boolean' } },
   });
   if (!['open', 'connect', 'serve', 'stop'].includes(command) || !values.vault || extra.length) {
-    throw Error('Usage: vault-ui open|connect|serve|stop --vault <directory> [--file <relative-note-path>] [--json]');
+    throw Error('Usage: obsidian-web open|connect|serve|stop --vault <directory> [--file <relative-note-path>] [--json]');
   }
   const vault = fs.realpathSync(values.vault);
   if (!fs.statSync(vault).isDirectory() || vault === path.parse(vault).root) throw Error('Choose a vault directory');
@@ -42,7 +42,7 @@ async function main() {
   const assets = path.join(home, 'obsidian-1.14.4');
   const entry = path.join(import.meta.dirname, 'server.cjs');
   if (['open', 'serve'].includes(command) && !fs.existsSync(path.join(assets, 'vault-ui.js'))) {
-    throw Error('Run vault-ui setup to install the local runtime first');
+    throw Error('Run obsidian-web setup to install the local runtime first');
   }
   const hash = createHash('sha256').update('browser-v1:' + vault).digest();
   const dir = path.join(home, 'sessions', hash.toString('hex'));
@@ -63,7 +63,7 @@ async function main() {
   function startInTerminal() {
     const args = file ? ' --file ' + shellQuote(file) : '';
     return Error('Obsidian Web is stopped for this vault. Run the following command in your system terminal.\n' +
-      '"$HOME/.local/bin/vault-ui" open --vault ' + shellQuote(vault) + args + ' --json');
+      '"$HOME/.local/bin/obsidian-web" open --vault ' + shellQuote(vault) + args + ' --json');
   }
   const keyPath = path.join(dir, 'key');
   if (command !== 'connect') {
@@ -152,7 +152,7 @@ async function main() {
   const response = await fetch(base + '/_local/config', { signal: AbortSignal.timeout(10000), redirect: 'error' });
   const config = response.ok && await response.json();
   if (!config || config.markdownRevisions !== true || config.readinessCheck !== true) {
-    throw Error('The vault is running an older version. Save your notes, run vault-ui stop for this vault, then reopen it.');
+    throw Error('The vault is running an older version. Save your notes, run obsidian-web stop for this vault, then reopen it.');
   }
   const readyUrl = new URL('/_local/ready', base);
   if (file) readyUrl.searchParams.set('file', file);

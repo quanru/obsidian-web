@@ -6,9 +6,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const source = path.dirname(fileURLToPath(import.meta.url));
+const binDirectory = process.env.VAULT_UI_BIN_DIR || path.join(homedir(), '.local/bin');
+const skillDirectory = process.env.VAULT_UI_WORKBUDDY_SKILL_DIR || path.join(homedir(), '.workbuddy/skills');
 const links = [
-  [process.env.VAULT_UI_BIN_DIR || path.join(homedir(), '.local/bin'), 'vault-ui', 'vault-ui.mjs'],
-  [process.env.VAULT_UI_WORKBUDDY_SKILL_DIR || path.join(homedir(), '.workbuddy/skills'), 'vault-ui', 'skill/vault-ui'],
+  [binDirectory, 'obsidian-web', 'vault-ui.mjs'],
+  [binDirectory, 'vault-ui', 'vault-ui.mjs'],
+  [skillDirectory, 'obsidian-web', 'skill/obsidian-web'],
 ];
 
 function needsLink(destination, target) {
@@ -50,6 +53,11 @@ function install(archive) {
       }
     }
     throw error;
+  }
+  const legacySkill = path.resolve(skillDirectory, 'vault-ui');
+  if (lstatSync(legacySkill, { throwIfNoEntry: false })?.isSymbolicLink() &&
+      path.resolve(skillDirectory, readlinkSync(legacySkill)) === path.join(source, 'skill/vault-ui')) {
+    unlinkSync(legacySkill);
   }
   for (const { destination } of targets) console.log(destination);
 }

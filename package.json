@@ -1,8 +1,9 @@
 {
-  "name": "@life-os/vault-ui",
+  "name": "@life-os/obsidian-web",
   "version": "0.1.0",
-  "description": "Open a local Obsidian vault in an AI client or browser.",
+  "description": "Open and edit local Obsidian vaults in your browser or AI client. An unofficial CLI by LifeOS.",
   "bin": {
+    "obsidian-web": "./vault-ui.mjs",
     "vault-ui": "./vault-ui.mjs"
   },
   "engines": {
@@ -16,6 +17,6 @@
     "server.cjs",
     "markdown-write.cjs",
     "request-url.cjs",
-    "skill/vault-ui/SKILL.md"
+    "skill/obsidian-web/SKILL.md"
   ]
 }
