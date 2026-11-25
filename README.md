@@ -4,7 +4,15 @@
 
 ## Installation
 
-The WorkBuddy setup requires Node.js 22.16 or later, npm, and WorkBuddy. Run this command from the repository root.
+The WorkBuddy setup requires Node.js 22.16 or later, npm, and WorkBuddy. To install a packed copy, run the following commands.
+
+```sh
+npm install -g ./life-os-vault-ui-0.1.0.tgz
+vault-ui setup
+vault-ui --help
+```
+
+Build the tarball with `npm pack` from the repository root. The package uses the same `@life-os` scope as the LifeOS CLI. For checkout-based installation, run the following command from the repository root.
 
 ```sh
 ./install.mjs

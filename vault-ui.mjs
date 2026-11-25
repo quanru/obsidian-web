@@ -12,6 +12,23 @@ function shellQuote(value) {
 }
 
 async function main() {
+  const args = process.argv.slice(2);
+  if (args.length === 1 && ['--help', '-h'].includes(args[0])) {
+    console.log('Usage: vault-ui setup [archive]\n       vault-ui open|connect|serve|stop --vault <directory> [--file <note>] [--json]');
+    return;
+  }
+  if (args.length === 1 && args[0] === '--version') {
+    console.log(JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url))).version);
+    return;
+  }
+  if (args[0] === 'setup') {
+    const child = spawn(process.execPath, [path.join(import.meta.dirname, 'install.mjs'), ...args.slice(1)], { stdio: 'inherit' });
+    process.exitCode = await new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('exit', code => resolve(code ?? 1));
+    });
+    return;
+  }
   const { positionals: [command, ...extra], values } = parseArgs({
     allowPositionals: true,
     options: { vault: { type: 'string' }, file: { type: 'string' }, json: { type: 'boolean' } },
@@ -25,7 +42,7 @@ async function main() {
   const assets = path.join(home, 'obsidian-1.14.4');
   const entry = path.join(import.meta.dirname, 'server.cjs');
   if (['open', 'serve'].includes(command) && !fs.existsSync(path.join(assets, 'vault-ui.js'))) {
-    throw Error('Run prepare.sh to install the local runtime first');
+    throw Error('Run vault-ui setup to install the local runtime first');
   }
   const hash = createHash('sha256').update('browser-v1:' + vault).digest();
   const dir = path.join(home, 'sessions', hash.toString('hex'));
