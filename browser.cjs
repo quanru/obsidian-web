@@ -14,7 +14,7 @@ function sync(route, data) {
 }
 
 const { vault, version, metadataBatch, readBatch, nativeWatch, pathSwitch } = sync('config');
-const { createFileQueue } = require('./fs-queue.cjs');
+const { createFileQueue, postFileRequest, moveRevisions } = require('./fs-queue.cjs');
 const fs = { constants: { F_OK: 0, R_OK: 4, W_OK: 2 }, promises: {} };
 const markdownRevisions = new Map();
 const operations = ['exists', 'access', 'realpath', 'stat', 'lstat', 'readdir', 'readFile',
@@ -40,8 +40,7 @@ for (const operation of operations) {
       markdownRevisions.delete(path.normalize(operation === 'copyFile' ? args[1] : args[0]));
     }
     if (operation === 'rename') {
-      markdownRevisions.delete(path.normalize(args[0]));
-      markdownRevisions.delete(path.normalize(args[1]));
+      moveRevisions(markdownRevisions, path.resolve(args[0]), path.resolve(args[1]));
     }
     if (operation === 'stat' || operation === 'lstat') return decorate(value);
     if (operation === 'readdir' && args[1]?.withFileTypes) return value.map(decorate);
@@ -67,15 +66,7 @@ for (const operation of operations) {
   };
 }
 
-const requestFile = createFileQueue(async (route, data, signal) => {
-  const response = await fetch('/_local/' + route, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Vault-UI': '1' },
-    body: JSON.stringify(data),
-    signal,
-  });
-  if (!response.ok) throw Error('Local vault service returned ' + response.status);
-  return response.json();
-}, metadataBatch);
+const requestFile = createFileQueue(postFileRequest, metadataBatch);
 
 // Consecutive Markdown reads may share one adapter queue entry. Every other
 // queued operation closes the group so writes and renames keep their ordering.
@@ -88,12 +79,7 @@ if (readBatch) window.vaultWebRead = (adapter, note) => {
     const run = adapter.queue(async () => {
       if (readGroups.get(adapter) === group) readGroups.delete(adapter);
       const paths = group.map(item => adapter.getFullPath(item.note));
-      const response = await fetch('/_local/read-batch', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Vault-UI': '1' },
-        body: JSON.stringify(paths),
-      });
-      if (!response.ok) throw Error('Local vault read failed: ' + response.status);
-      const rows = await response.json();
+      const rows = await postFileRequest('read-batch', paths);
       if (rows.length !== paths.length) throw Error('Incomplete vault read');
       await Promise.all(rows.map(async (row, i) => {
         const item = group[i];
@@ -115,7 +101,8 @@ if (readBatch) window.vaultWebRead = (adapter, note) => {
 
 fs.watch = (directory, options, callback = options) => {
   const snapshot = async () => {
-    const { value } = await requestFile({ operation: 'watchSnapshot', args: [directory, options?.recursive] });
+    const { value, error } = await requestFile({ operation: 'watchSnapshot', args: [directory, options?.recursive] });
+    if (error && error.code !== 'ENOENT') throw Object.assign(Error(error.message), { code: error.code });
     return value ?? {};
   };
   let previous;
@@ -152,6 +139,9 @@ if (nativeWatch) {
   const poll = fs.watch;
   const listeners = new Map();
   let stream;
+  let reconnectTimer;
+  let retryDelay = 1000;
+  let interrupted = false;
   function dispatch(event, file) {
     let directory = path.dirname(file);
     while (directory === vault || directory.startsWith(vault + '/')) {
@@ -162,22 +152,59 @@ if (nativeWatch) {
       directory = path.dirname(directory);
     }
   }
+  async function reconcileAfterReconnect(currentVault) {
+    const folders = currentVault.getAllLoadedFiles().filter(file => file.children);
+    for (const folder of new Set([currentVault.getRoot(), ...folders])) {
+      const directory = path.join(vault, folder.path);
+      const { value, error } = await requestFile({ operation: 'watchSnapshot', args: [directory, false] });
+      if (error?.code === 'ENOENT') continue;
+      if (error) throw Error(error.message);
+      const children = new Map(folder.children.map(file => [file.name, file]));
+      for (const name of new Set([...Object.keys(value), ...children.keys()])) {
+        const child = children.get(name);
+        const signature = value[name];
+        if (signature && child) {
+          if (child.children) continue;
+          const [mtime, size] = signature.split(':').map(Number);
+          if (Math.trunc(mtime) === child.stat.mtime && size === child.stat.size) continue;
+        }
+        dispatch('rename', path.join(directory, name));
+      }
+    }
+  }
   function events() {
-    if (stream) return;
+    if (stream || reconnectTimer) return;
     stream = new EventSource('/_local/events');
+    stream.onopen = () => {
+      retryDelay = 1000;
+      if (interrupted) {
+        interrupted = false;
+        const currentVault = window.app?.vault;
+        if (currentVault) void reconcileAfterReconnect(currentVault).catch(console.error);
+      }
+    };
     stream.onmessage = ({ data }) => {
       const [event, relative] = JSON.parse(data);
       dispatch(event, path.join(vault, relative));
     };
-    // Use the polling implementation if native notifications become unavailable.
     stream.onerror = () => {
+      stream.close();
+      stream = null;
+      interrupted = true;
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        if (listeners.size) events();
+      }, retryDelay);
+      retryDelay = Math.min(30000, retryDelay * 2);
+    };
+    stream.addEventListener('watch-unavailable', () => {
       stream.close();
       stream = null;
       fs.watch = poll;
       for (const [dir, watches] of listeners) {
         for (const watch of watches) watch.fallback = poll(dir, { recursive: watch.recursive }, watch.notify);
       }
-    };
+    });
   }
   fs.watch = (directory, options, callback = options) => {
     const dir = path.normalize(directory).replace(/\/$/, '');
@@ -190,7 +217,14 @@ if (nativeWatch) {
         const watches = listeners.get(dir);
         watches?.delete(watch);
         if (!watches?.size) listeners.delete(dir);
-        if (!listeners.size) { stream?.close(); stream = null; }
+        if (!listeners.size) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+          stream?.close();
+          stream = null;
+          retryDelay = 1000;
+          interrupted = false;
+        }
       },
     };
     listeners.get(dir).add(watch);

@@ -56,3 +56,20 @@ test('additional origins have no path or credentials and require HTTPS outside l
   assert.throws(() => createRequestUrl('https://user@example.test'), /without embedded credentials/);
   assert.throws(() => createRequestUrl('http://example.test'), /requires HTTPS/);
 });
+
+test('public catalog access is anonymous and limited to fixed metadata URLs', async t => {
+  const url = 'https://raw.githubusercontent.com/obsidianmd/obsidian-releases/HEAD/community-plugins.json';
+  const request = createRequestUrl();
+  const network = t.mock.method(globalThis, 'fetch', async (target, options) => {
+    assert.equal(Array.from(options.headers).length, 0);
+    assert.equal(options.body, undefined);
+    return new Response('[]');
+  });
+  for (const target of [url, 'https://releases.obsidian.md/proxy?url=' + url]) {
+    assert.equal((await request({ url: target, headers: { Authorization: 'fixture' } })).status, 200);
+  }
+  await assert.rejects(request({ url, method: 'PUT' }), /not configured/);
+  await assert.rejects(request({ url: url + '?other=1' }), /not configured/);
+  network.mock.mockImplementation(async () => Response.redirect(url + '.other'));
+  await assert.rejects(request({ url }), /catalog redirect/);
+});

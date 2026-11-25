@@ -4,6 +4,14 @@ const LIFEOS_ORIGINS = [
   'https://1300647093-ju7r3209b1-gz.scf.tencentcs.com',
 ];
 
+const publicCatalogUrls = new Set(['https://releases.obsidian.md/stats/theme']);
+for (const file of ['community-plugins.json', 'community-plugin-deprecation.json',
+  'community-plugin-stats.json', 'community-css-themes.json']) {
+  const url = 'https://raw.githubusercontent.com/obsidianmd/obsidian-releases/HEAD/' + file;
+  publicCatalogUrls.add(url);
+  publicCatalogUrls.add('https://releases.obsidian.md/proxy?url=' + url);
+}
+
 const restrictedHeaders = new Set([
   'accept-encoding', 'connection', 'content-length', 'cookie', 'host', 'origin',
   'proxy-authorization', 'referer', 'te', 'trailer', 'transfer-encoding', 'upgrade',
@@ -44,7 +52,8 @@ function createRequestUrl(configuredOrigins = '', readOrigins = '', syncOrigins 
   return async ({ url, method = 'GET', contentType, headers: sourceHeaders, bodyBase64 }) => {
     let target = parseTarget(url);
     method = method.toUpperCase();
-    if (!allowed.has(target.origin)) {
+    const publicRead = (method === 'GET' || method === 'HEAD') && publicCatalogUrls.has(target.href);
+    if (!publicRead && !allowed.has(target.origin)) {
       if (sync.has(target.origin)) {
         if (!readMethods.has(method) && !['POST', 'PUT', 'PATCH'].includes(method)) {
           throw new Error('This method requires full access to the sync origin');
@@ -55,12 +64,12 @@ function createRequestUrl(configuredOrigins = '', readOrigins = '', syncOrigins 
       } else if (!readable.has(target.origin)) throw new Error('Request origin is not configured in VAULT_UI_NETWORK_ORIGINS');
       else if (!readMethods.has(method)) throw new Error('This vault has read-only access to the request origin');
     }
-    const headers = new Headers(sourceHeaders);
+    const headers = new Headers(publicRead ? undefined : sourceHeaders);
     for (const name of Array.from(headers.keys())) {
       if (restrictedHeaders.has(name) || name.startsWith('sec-') || name.startsWith('proxy-')) headers.delete(name);
     }
-    if (contentType && !headers.has('content-type')) headers.set('content-type', contentType);
-    let body = bodyBase64 == null ? undefined : Buffer.from(bodyBase64, 'base64');
+    if (!publicRead && contentType && !headers.has('content-type')) headers.set('content-type', contentType);
+    let body = publicRead || bodyBase64 == null ? undefined : Buffer.from(bodyBase64, 'base64');
     const signal = AbortSignal.timeout(30000);
     let response;
     for (let redirects = 0; ; redirects++) {
@@ -70,6 +79,7 @@ function createRequestUrl(configuredOrigins = '', readOrigins = '', syncOrigins 
       await response.body?.cancel();
       if (redirects >= 5) throw new Error('Too many redirects for this request');
       const next = parseTarget(new URL(location, target).href);
+      if (publicRead && !publicCatalogUrls.has(next.href)) throw new Error('Unknown catalog redirect');
       if (next.origin !== target.origin) throw new Error('Cross-origin redirects are not available through requestUrl');
       if ((response.status === 303 && method !== 'HEAD') ||
           ((response.status === 301 || response.status === 302) && method === 'POST')) {

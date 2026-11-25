@@ -28,6 +28,7 @@ const requestUrl = createRequestUrl(
   vaultOrigins('read-origins.json'), vaultOrigins('sync-origins.json'));
 const version = require(path.join(assets, 'package.json')).version;
 const index = fs.readFileSync(path.join(assets, 'index.html'), 'utf8')
+  .replace('</head>', '<link rel="icon" type="image/png" sizes="512x512" href="/icon.png"></head>')
   .replace('<body class="theme-dark">', '<body class="theme-dark"><script src="/vault-ui.js"></script>');
 const virtualRoot = '/vault/' + path.basename(vault);
 const mime = { '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -199,13 +200,18 @@ const server = http.createServer(async (req, res) => {
         if (req.method !== 'GET' || req.headers.accept !== 'text/event-stream') {
           res.writeHead(403).end(); return;
         }
-        const watcher = fs.watch(vault, { recursive: true }, (event, file) => {
-          if (file && !res.destroyed) res.write('data: ' + JSON.stringify([event, file.split(path.sep).join('/')]) + '\n\n');
-        });
-        watcher.on('error', () => res.destroy());
-        res.on('close', () => watcher.close());
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-        res.write(': ready\n\n');
+        const unavailable = () => res.end('event: watch-unavailable\ndata: {}\n\n');
+        try {
+          const watcher = fs.watch(vault, { recursive: true }, (event, file) => {
+            if (file && !res.destroyed) res.write('data: ' + JSON.stringify([event, file.split(path.sep).join('/')]) + '\n\n');
+          });
+          watcher.once('error', unavailable);
+          res.on('close', () => watcher.close());
+          res.write(': ready\n\n');
+        } catch {
+          unavailable();
+        }
         return;
       }
       case '/_local/read-batch': {

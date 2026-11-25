@@ -32,3 +32,33 @@ test('a rejected request releases capacity for the rest of the queue', async () 
   assert.deepEqual(outcomes.slice(6).map(item => item.value), [6, 7, 8, 9, 10, 11]);
   assert.ok(outcomes.slice(0, 6).every(item => item.status === 'rejected'));
 });
+
+test('a lost Markdown write response confirms only the exact contents on disk', async t => {
+  const { postFileRequest } = require('./fs-queue.cjs');
+  let disk;
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const { operation } = JSON.parse(options.body);
+    calls.push(operation);
+    if (operation !== 'readFile') throw new TypeError('Connection lost');
+    return Response.json({ value: disk, revision: 'verified' });
+  });
+  const save = { operation: 'writeFile', args: ['Note.md', 'YQ=='] };
+  disk = 'YQ==';
+  assert.deepEqual(await postFileRequest('fs', save), { value: null, revision: 'verified' });
+  disk = 'Yg==';
+  await assert.rejects(postFileRequest('fs', save), /Connection lost/);
+  await assert.rejects(postFileRequest('fs', { ...save, operation: 'appendFile' }), /Connection lost/);
+  assert.deepEqual(calls, ['writeFile', 'readFile', 'writeFile', 'readFile', 'appendFile']);
+});
+
+test('renaming a folder transfers child revisions and clears replaced entries', () => {
+  const { moveRevisions } = require('./fs-queue.cjs');
+  const versions = new Map([['/A/sub/x.md', 'read'], ['/AA/x.md', 'sibling'], ['/B/gone.md', 'old']]);
+  moveRevisions(versions, '/A', '/B');
+  assert.deepEqual([...versions], [['/AA/x.md', 'sibling'], ['/B/sub/x.md', 'read']]);
+  moveRevisions(versions, '/B/sub/x.md', '/B/sub/y.md');
+  moveRevisions(versions, '/B/sub/y.md', '/B/sub/y.md');
+  assert.equal(versions.get('/B/sub/y.md'), 'read');
+  assert.equal(versions.has('/B/sub/x.md'), false);
+});

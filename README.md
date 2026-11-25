@@ -62,6 +62,11 @@ If WorkBuddy reports that it cannot read files or the side panel stays blank, sa
 
 When the browser saves a Markdown note it has read, the service checks the file revision used for that edit. If the file on disk has changed, the service keeps that version and writes the browser's changes to a recovery copy under `sessions/<session>/conflicts/` in the runtime directory. The save notice in Obsidian shows the full path to the copy. Open it to recover and merge the changes manually.
 
+If an asynchronous Markdown save loses its response, the browser reads the note
+back from the service. Matching bytes confirm the save and its file revision.
+If the contents differ or the service stays unavailable, the save reports an
+error. Append, rename, and delete requests are sent only once.
+
 This check applies to browser saves for notes the browser has already read. Native Obsidian and other tools manage their own writes. Keep version history when multiple people or tools edit the same file.
 
 ## Plugin networking
@@ -83,6 +88,12 @@ VAULT_UI_NETWORK_ORIGINS=https://calendar.example.com obsidian-web open --vault 
 ```
 
 Each entry consists of a protocol, host, and optional port. Plain HTTP is limited to loopback addresses. The bridge forwards explicitly supplied authentication headers, omits browser cookies, and follows only same-origin redirects.
+
+The official community plugin and theme catalogs, deprecation list, and statistics
+use anonymous GET or HEAD requests to fixed metadata URLs through the bridge.
+Individual plugin downloads, third-party icon packs, and link-title lookups use
+their own destinations and may require a vault-specific grant. Browser APIs such
+as fetch, XMLHttpRequest, and WebSocket retain their browser networking behavior.
 
 ## MVP scope
 
