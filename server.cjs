@@ -4,6 +4,8 @@ const http = require('node:http');
 const { createHmac } = require('node:crypto');
 const { pipeline } = require('node:stream/promises');
 const { createRequestUrl } = require('./request-url.cjs');
+const { openVault } = require('./vault-switch.cjs');
+const { metadata } = require('./fs-queue.cjs');
 const { revision, writeMarkdown } = require('./markdown-write.cjs');
 
 const { VAULT_UI_VAULT: vault, VAULT_UI_ASSETS: assets, VAULT_UI_KEY: keyFile } = process.env;
@@ -146,9 +148,9 @@ const server = http.createServer(async (req, res) => {
           res.writeHead(403).end(); return;
         }
         res.setHeader('Connection', 'close');
-        res.end('stopping', () => server.close()); return;
+        res.end('stopping', () => { server.close(); server.closeAllConnections(); }); return;
       case '/_local/config':
-        json(res, { version, vault: virtualRoot, markdownRevisions: true, readinessCheck: true }); return;
+        json(res, { version, vault: virtualRoot, markdownRevisions: true, readinessCheck: true, metadataBatch: true, nativeWatch: true, pathSwitch: true }); return;
       case '/_local/ready': {
         if (req.method !== 'GET' || req.headers.authorization !== sign('ready')) {
           res.writeHead(403).end(); return;
@@ -171,6 +173,41 @@ const server = http.createServer(async (req, res) => {
         }
         try { json(res, { value: await requestUrl(await jsonBody(req)) }); }
         catch (error) { json(res, { error: error.message }); }
+        return;
+      }
+      case '/_local/open-vault': {
+        if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-vault-ui'] !== '1') {
+          res.writeHead(403).end(); return;
+        }
+        const { folder } = await jsonBody(req);
+        try { json(res, { url: await openVault(folder, vault, origin) }); }
+        catch (error) { json(res, { error: error.message }); }
+        return;
+      }
+      case '/_local/events': {
+        if (req.method !== 'GET' || req.headers.accept !== 'text/event-stream') {
+          res.writeHead(403).end(); return;
+        }
+        const watcher = fs.watch(vault, { recursive: true }, (event, file) => {
+          if (file && !res.destroyed) res.write('data: ' + JSON.stringify([event, file.split(path.sep).join('/')]) + '\n\n');
+        });
+        watcher.on('error', () => res.destroy());
+        res.on('close', () => watcher.close());
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.write(': ready\n\n');
+        return;
+      }
+      case '/_local/metadata': {
+        if (req.method !== 'POST' || req.headers['x-vault-ui'] !== '1') {
+          res.writeHead(403).end(); return;
+        }
+        const batch = await jsonBody(req);
+        if (!Array.isArray(batch) || batch.length > 128) { res.writeHead(400).end(); return; }
+        json(res, batch.map(({ operation, args }) => {
+          if (!metadata.has(operation)) return { error: { code: 'EINVAL', message: 'Expected metadata operation' } };
+          try { return { value: fsCall(operation, args) }; }
+          catch (e) { return { error: { code: e.code, message: e.code || 'Could not read metadata' } }; }
+        }));
         return;
       }
       case '/_local/fs': {

@@ -14,6 +14,8 @@
     "install.mjs",
     "prepare.sh",
     "browser.cjs",
+    "fs-queue.cjs",
+    "vault-switch.cjs",
     "server.cjs",
     "markdown-write.cjs",
     "request-url.cjs",

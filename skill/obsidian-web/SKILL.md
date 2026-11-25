@@ -5,7 +5,7 @@ description: Open the original Obsidian editor in the current AI client to brows
 
 Use English by default. Follow an explicit request for a different language.
 
-Use the current project directory or the user-specified directory as the vault. For a specific note, pass its path relative to the vault root and preserve spaces and Unicode. If the user asks you to organize content first, save the Markdown before opening it.
+Use the user-specified absolute vault path when provided. Otherwise use the current project directory. The vault switcher accepts an absolute directory path directly. For a specific note, pass its path relative to the vault root and preserve spaces and Unicode. If the user asks you to organize content first, save the Markdown before opening it.
 
 ```sh
 "$HOME/.local/bin/obsidian-web" connect --vault "$vault" --file "$file" --json

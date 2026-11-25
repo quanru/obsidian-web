@@ -14,7 +14,7 @@ function shellQuote(value) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.length === 1 && ['--help', '-h'].includes(args[0])) {
-    console.log('Usage: obsidian-web setup [archive]\n       obsidian-web open|connect|serve|stop --vault <directory> [--file <note>] [--json]');
+    console.log('Usage: obsidian-web <absolute-vault-directory> [--file <note>] [--json]\n       obsidian-web setup [archive]\n       obsidian-web open|connect|serve|stop --vault <directory> [--file <note>] [--json]');
     return;
   }
   if (args.length === 1 && args[0] === '--version') {
@@ -33,15 +33,19 @@ async function main() {
     allowPositionals: true,
     options: { vault: { type: 'string' }, file: { type: 'string' }, json: { type: 'boolean' } },
   });
-  if (!['open', 'connect', 'serve', 'stop'].includes(command) || !values.vault || extra.length) {
-    throw Error('Usage: obsidian-web open|connect|serve|stop --vault <directory> [--file <relative-note-path>] [--json]');
+  const direct = typeof command === 'string' && path.isAbsolute(command);
+  const action = direct ? 'open' : command;
+  const positionalVault = direct ? command : extra[0];
+  if (!['open', 'connect', 'serve', 'stop'].includes(action) || extra.length > (direct ? 0 : 1) ||
+      (positionalVault && (values.vault || !path.isAbsolute(positionalVault))) || !(values.vault || positionalVault)) {
+    throw Error('Choose a vault with obsidian-web <absolute-directory> or use open --vault <directory>.');
   }
-  const vault = fs.realpathSync(values.vault);
+  const vault = fs.realpathSync(values.vault || positionalVault);
   if (!fs.statSync(vault).isDirectory() || vault === path.parse(vault).root) throw Error('Choose a vault directory');
   const home = path.resolve(process.env.VAULT_UI_HOME || path.join(os.homedir(), '.local/share/vault-ui'));
   const assets = path.join(home, 'obsidian-1.14.4');
   const entry = path.join(import.meta.dirname, 'server.cjs');
-  if (['open', 'serve'].includes(command) && !fs.existsSync(path.join(assets, 'vault-ui.js'))) {
+  if (['open', 'serve'].includes(action) && !fs.existsSync(path.join(assets, 'vault-ui.js'))) {
     throw Error('Run obsidian-web setup to install the local runtime first');
   }
   const hash = createHash('sha256').update('browser-v1:' + vault).digest();
@@ -66,7 +70,7 @@ async function main() {
       '"$HOME/.local/bin/obsidian-web" open --vault ' + shellQuote(vault) + args + ' --json');
   }
   const keyPath = path.join(dir, 'key');
-  if (command !== 'connect') {
+  if (action !== 'connect') {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     try { fs.writeFileSync(keyPath, randomBytes(32), { mode: 0o600, flag: 'wx' }); }
     catch (e) { if (e.code !== 'EEXIST') throw e; }
@@ -74,7 +78,7 @@ async function main() {
   let key;
   try { key = fs.readFileSync(keyPath); }
   catch (error) {
-    if (command === 'connect' && error.code === 'ENOENT') throw startInTerminal();
+    if (action === 'connect' && error.code === 'ENOENT') throw startInTerminal();
     throw error;
   }
   if (key.length !== 32) throw Error('The service key is still being created. Try again.');
@@ -93,13 +97,13 @@ async function main() {
     return true;
   }
   const environment = { VAULT_UI_VAULT: vault, VAULT_UI_ASSETS: assets, PORT: String(port), VAULT_UI_KEY: keyPath };
-  if (command === 'serve') {
+  if (action === 'serve') {
     Object.assign(process.env, environment);
     await import(entry);
     return;
   }
   const reused = await running();
-  if (command === 'stop') {
+  if (action === 'stop') {
     if (reused) {
       const res = await fetch(base + '/_local/stop', {
         method: 'POST', headers: { authorization: sign('stop'), connection: 'close' },
@@ -120,7 +124,7 @@ async function main() {
     return { stopped: true, vault };
   }
   if (!reused) {
-    if (command === 'connect') throw startInTerminal();
+    if (action === 'connect') throw startInTerminal();
     const gate = path.join(os.homedir(), '.local/bin/dev-gate');
     const remoteGate = path.join(os.homedir(), '.local/share/omarchy-node/gate.py');
     let executable = process.execPath;
@@ -161,6 +165,16 @@ async function main() {
   });
   if (!ready.ok) {
     throw Error('The local service could not read the Obsidian runtime or note. If you started it from WorkBuddy, stop and reopen the vault from your system terminal.');
+  }
+  if (direct && !values.json) {
+    const opener = process.platform === 'darwin' ? 'open' : 'xdg-open';
+    const browser = spawn(opener, [url.href], { stdio: 'ignore' });
+    await new Promise((resolve, reject) => {
+      browser.once('error', reject);
+      browser.once('exit', code => code === 0 ? resolve() : reject(Error('Could not open the browser: ' + url.href)));
+    });
+    console.log(vault);
+    return;
   }
   return { url: url.href, vault, file, reused };
 }

@@ -35,6 +35,14 @@ Installation prepares the local runtime. The CLI starts the service on the first
 
 ## Usage
 
+Open a vault in your browser by passing its absolute folder path. Quote paths that contain spaces.
+
+```sh
+obsidian-web "/absolute/path/to/My Notes"
+```
+
+Add `--json` to get the verified address for an embedded browser without opening a separate window.
+
 [macOS and WorkBuddy pilot walkthrough](docs/pilot.md)
 
 Open your vault folder in WorkBuddy and ask, “Use obsidian-web to open Meetings/Weekly Sync.md in the side panel.” If the service is stopped, WorkBuddy provides the startup command for that vault. Run it once in your system terminal, then return to the chat and ask WorkBuddy to open the note again. WorkBuddy uses `obsidian-web connect` to reuse the running service. You can also open the returned URL in another AI client that supports local web pages.
@@ -46,7 +54,7 @@ obsidian-web stop --vault "/path/to/Notes"
 
 Omit `--file` to open the entire vault. In your system terminal, `open` starts or reuses the vault's service. `connect` checks an already running service before returning its URL. Obsidian prompts you to trust a vault with existing community plugins on first load. The service runs across chats until you use `stop`. To run it in the foreground, use `serve --vault <directory>`.
 
-To switch vaults in the same panel, click the vault name in the lower-left corner and paste the local URL from the destination vault’s running service. The switcher saves open Markdown notes before navigating.
+To switch vaults in the same panel, click the vault name in the lower-left corner and enter the destination folder’s absolute path. A running vault opens directly. For a stopped vault, confirm the same folder in the system picker (macOS or Linux with Zenity), or open the folder from the terminal. Existing local service URLs also work. The switcher saves open Markdown notes before navigating.
 
 If WorkBuddy reports that it cannot read files or the side panel stays blank, save any notes that are still editable. Run the `stop` and `open` commands above in your system terminal, then ask WorkBuddy to reconnect. In some WorkBuddy environments, a process started by a chat task may lose file access after the task finishes. The CLI checks that the editor assets and requested note are readable before returning a URL.
 
@@ -68,7 +76,7 @@ Each entry consists of a protocol, host, and optional port. Plain HTTP is limite
 
 ## MVP scope
 
-- Supports synchronous, Promise-based, and callback-based file operations on the selected vault. File watching checks for changes once per second and supports subdirectories. Concurrent edits require a manual merge.
+- Supports synchronous, Promise-based, and callback-based file operations on the selected vault. File watching shares native notifications across folders and falls back to polling when native notifications are unavailable. Metadata queries are batched during indexing. Concurrent edits require a manual merge.
 - Plain-text paste uses the browser clipboard and depends on the embedded browser's permissions.
 - Dialogs such as Settings open inside the panel. Native child windows, system keychains, external processes, and native Electron modules are outside current support.
 - Use trusted vaults and plugins. The panel can read and write the selected vault and skips symbolic links.

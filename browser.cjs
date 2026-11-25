@@ -13,7 +13,8 @@ function sync(route, data) {
   return JSON.parse(request.responseText);
 }
 
-const { vault, version } = sync('config');
+const { vault, version, metadataBatch, nativeWatch, pathSwitch } = sync('config');
+const { createFileQueue } = require('./fs-queue.cjs');
 const fs = { constants: { F_OK: 0, R_OK: 4, W_OK: 2 }, promises: {} };
 const markdownRevisions = new Map();
 const operations = ['exists', 'access', 'realpath', 'stat', 'lstat', 'readdir', 'readFile',
@@ -66,15 +67,15 @@ for (const operation of operations) {
   };
 }
 
-async function requestFile(data, signal) {
-  const response = await fetch('/_local/fs', {
+const requestFile = createFileQueue(async (route, data, signal) => {
+  const response = await fetch('/_local/' + route, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Vault-UI': '1' },
     body: JSON.stringify(data),
     signal,
   });
   if (!response.ok) throw Error('Local vault service returned ' + response.status);
   return response.json();
-}
+}, metadataBatch);
 
 fs.watch = (directory, options, callback = options) => {
   const snapshot = async () => {
@@ -109,6 +110,58 @@ fs.watch = (directory, options, callback = options) => {
   };
   return watcher;
 };
+
+// Fan out one native event stream to Obsidian's per-directory watchers.
+if (nativeWatch) {
+  const poll = fs.watch;
+  const listeners = new Map();
+  let stream;
+  function dispatch(event, file) {
+    let directory = path.dirname(file);
+    while (directory === vault || directory.startsWith(vault + '/')) {
+      for (const watch of listeners.get(directory) ?? []) {
+        const relative = path.relative(directory, file);
+        if (watch.recursive || !relative.includes('/')) watch.notify(event, relative);
+      }
+      directory = path.dirname(directory);
+    }
+  }
+  function events() {
+    if (stream) return;
+    stream = new EventSource('/_local/events');
+    stream.onmessage = ({ data }) => {
+      const [event, relative] = JSON.parse(data);
+      dispatch(event, path.join(vault, relative));
+    };
+    // Use the polling implementation if native notifications become unavailable.
+    stream.onerror = () => {
+      stream.close();
+      stream = null;
+      fs.watch = poll;
+      for (const [dir, watches] of listeners) {
+        for (const watch of watches) watch.fallback = poll(dir, { recursive: watch.recursive }, watch.notify);
+      }
+    };
+  }
+  fs.watch = (directory, options, callback = options) => {
+    const dir = path.normalize(directory).replace(/\/$/, '');
+    if (!listeners.has(dir)) listeners.set(dir, new Set());
+    let handler = typeof callback === 'function' ? callback : null;
+    const watch = { recursive: !!options?.recursive, notify: (...args) => handler?.(...args),
+      on(event, fn) { if (event === 'change') handler = fn; return watch; },
+      close() {
+        watch.fallback?.close();
+        const watches = listeners.get(dir);
+        watches?.delete(watch);
+        if (!watches?.size) listeners.delete(dir);
+        if (!listeners.size) { stream?.close(); stream = null; }
+      },
+    };
+    listeners.get(dir).add(watch);
+    events();
+    return watch;
+  };
+}
 
 const clipboard = navigator.clipboard;
 const readText = clipboard?.readText.bind(clipboard);
@@ -170,15 +223,14 @@ function showVaultSwitcher() {
   title.textContent = 'Open another vault';
   const help = document.createElement('p');
   help.style.color = 'var(--text-muted)';
-  help.textContent = 'Paste the local URL from obsidian-web open.';
+  help.textContent = 'Enter the absolute path to a vault on this computer.';
   const input = document.createElement('input');
   input.type = 'text';
-  input.inputMode = 'url';
   input.spellcheck = false;
   input.required = true;
   input.style.width = '100%';
-  input.placeholder = 'http://127.0.0.1:…';
-  input.setAttribute('aria-label', 'Destination vault URL');
+  input.placeholder = '/path/to/vault';
+  input.setAttribute('aria-label', 'Destination vault path');
   const actions = document.createElement('div');
   actions.className = 'modal-button-container';
   const cancel = document.createElement('button');
@@ -197,24 +249,43 @@ function showVaultSwitcher() {
   form.onsubmit = async event => {
     event.preventDefault();
     const address = input.value.trim();
-    const url = URL.canParse(address) ? new URL(address) : null;
-    if (!url || url.protocol !== 'http:' || url.hostname !== '127.0.0.1' ||
-        Number(url.port) < 20000 || Number(url.port) >= 50000 ||
-        url.username || url.password || url.pathname !== '/') {
-      input.setCustomValidity('Enter the local URL returned by obsidian-web open.');
-      input.reportValidity();
-      return;
+    let url;
+    if (address.startsWith('/')) {
+      if (!pathSwitch) {
+        help.textContent = 'Restart the local vault service to enable opening folders by path.';
+        return;
+      }
+    } else {
+      url = URL.canParse(address) ? new URL(address) : null;
+      if (!url || url.protocol !== 'http:' || url.hostname !== '127.0.0.1' ||
+          Number(url.port) < 20000 || Number(url.port) >= 50000 ||
+          url.username || url.password || url.pathname !== '/') {
+        input.setCustomValidity('Enter an absolute vault folder path.');
+        input.reportValidity();
+        return;
+      }
     }
     open.disabled = true;
     try {
       const saves = [];
-      window.app.workspace.iterateAllLeaves(leaf => {
+      window.app?.workspace?.iterateAllLeaves(leaf => {
         if (leaf.view.getViewType() === 'markdown') saves.push(leaf.view.save());
       });
       await Promise.all(saves);
+      if (!url) {
+        help.textContent = 'Opening the vault… Confirm the folder if prompted.';
+        const response = await fetch('/_local/open-vault', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Vault-UI': '1' },
+          body: JSON.stringify({ folder: address }),
+        });
+        if (!response.ok) throw Error('The local vault service could not open this folder.');
+        const result = await response.json();
+        if (result.error) throw Error(result.error);
+        url = new URL(result.url);
+      }
       if (dialog.open) location.assign(url.href);
-    } catch {
-      help.textContent = 'Could not save the current note. Check your edits and try again.';
+    } catch (error) {
+      help.textContent = error.message || 'Could not open the vault.';
       open.disabled = false;
     }
   };
