@@ -36,16 +36,24 @@ function originSet(configuredOrigins) {
   return allowed;
 }
 
-function createRequestUrl(configuredOrigins = '', readOrigins = '') {
+function createRequestUrl(configuredOrigins = '', readOrigins = '', syncOrigins = '') {
   const allowed = new Set([...LIFEOS_ORIGINS, ...originSet(configuredOrigins)]);
   const readable = originSet(readOrigins);
+  const sync = originSet(syncOrigins);
   const readMethods = new Set(['GET', 'HEAD', 'OPTIONS', 'PROPFIND', 'REPORT']);
   return async ({ url, method = 'GET', contentType, headers: sourceHeaders, bodyBase64 }) => {
     let target = parseTarget(url);
     method = method.toUpperCase();
     if (!allowed.has(target.origin)) {
-      if (!readable.has(target.origin)) throw new Error('Request origin is not configured in VAULT_UI_NETWORK_ORIGINS');
-      if (!readMethods.has(method)) throw new Error('This vault has read-only access to the request origin');
+      if (sync.has(target.origin)) {
+        if (!readMethods.has(method) && !['POST', 'PUT', 'PATCH'].includes(method)) {
+          throw new Error('This method requires full access to the sync origin');
+        }
+        if (Object.keys(sourceHeaders ?? {}).some(name => /^(x-http-method|x-http-method-override|x-method-override)$/i.test(name))) {
+          throw new Error('Method overrides require full access to the sync origin');
+        }
+      } else if (!readable.has(target.origin)) throw new Error('Request origin is not configured in VAULT_UI_NETWORK_ORIGINS');
+      else if (!readMethods.has(method)) throw new Error('This vault has read-only access to the request origin');
     }
     const headers = new Headers(sourceHeaders);
     for (const name of Array.from(headers.keys())) {

@@ -23,6 +23,10 @@ test('requestUrl forwards approved requests and rejects cross-origin redirects',
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
     const origin = 'http://127.0.0.1:' + server.address().port;
+    const sync = createRequestUrl('', '', origin);
+    assert.equal((await sync({ url: origin, method: 'PUT' })).status, 207);
+    await assert.rejects(sync({ url: origin, method: 'DELETE' }), /full access/);
+    await assert.rejects(sync({ url: origin, method: 'POST', headers: { 'X-HTTP-Method-Override': 'DELETE' } }), /overrides/);
     const reader = createRequestUrl('', origin);
     assert.equal((await reader({ url: origin, method: 'REPORT' })).status, 207);
     for (const method of ['PUT', 'DELETE', 'POST', 'PROPPATCH', 'MKCALENDAR']) {

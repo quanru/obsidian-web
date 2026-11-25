@@ -15,12 +15,17 @@ const origin = 'http://' + host;
 const key = fs.readFileSync(keyFile);
 const sign = value => createHmac('sha256', key).update(value).digest('hex');
 // This file belongs to the local operator, outside the browser-accessible vault.
-const grantFile = path.join(path.dirname(keyFile), 'read-origins.json');
-const readOrigins = fs.existsSync(grantFile) ? JSON.parse(fs.readFileSync(grantFile, 'utf8')) : [];
-if (!Array.isArray(readOrigins) || !readOrigins.every(s => typeof s === 'string' && !s.includes(','))) {
-  throw Error('Expected an array of exact origins in read-origins.json');
+function vaultOrigins(filename) {
+  const file = path.join(path.dirname(keyFile), filename);
+  const origins = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
+  if (!Array.isArray(origins) || !origins.every(s => typeof s === 'string' && !s.includes(','))) {
+    throw Error('Expected an array of exact origins in ' + filename);
+  }
+  return origins.join(',');
 }
-const requestUrl = createRequestUrl(process.env.VAULT_UI_NETWORK_ORIGINS, readOrigins.join(','));
+const requestUrl = createRequestUrl(
+  [process.env.VAULT_UI_NETWORK_ORIGINS, vaultOrigins('full-origins.json')].filter(Boolean).join(','),
+  vaultOrigins('read-origins.json'), vaultOrigins('sync-origins.json'));
 const version = require(path.join(assets, 'package.json')).version;
 const index = fs.readFileSync(path.join(assets, 'index.html'), 'utf8')
   .replace('<body class="theme-dark">', '<body class="theme-dark"><script src="/vault-ui.js"></script>');
