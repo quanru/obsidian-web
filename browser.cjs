@@ -367,11 +367,33 @@ const modules = {
   } },
   electron, fs, 'fs/promises': fs.promises, 'original-fs': fs, path,
   url: { pathToFileURL: file => new URL('file://' + file.split('/').map(encodeURIComponent).join('/')) },
+  tty: { isatty: () => false },
   os: { hostname: () => 'Local browser', version: () => 'Browser', release: () => '', platform: () => 'linux' },
   crypto: { randomBytes: size => Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(size))) },
 };
+let pluginApi;
+window.vaultWebPluginApi = api => {
+  if (!pluginApi) {
+    const platform = { ...api.Platform, isDesktopApp: false };
+    const exports = Object.getOwnPropertyDescriptors(api);
+    exports.Platform = { value: platform, enumerable: true };
+    pluginApi = Object.create(Object.getPrototypeOf(api), exports);
+  }
+  return pluginApi;
+};
 window.Buffer = Buffer;
-window.process = { platform: 'linux', versions: { electron: version, node: '22.0.0' }, env: {}, cwd: () => vault };
+// Browser console streams have no terminal, but Node logging libraries probe
+// their descriptors before choosing formatting and color support.
+const consoleStream = (fd, log) => ({
+  fd, isTTY: false,
+  write(chunk, encoding, callback) {
+    log(String(chunk).replace(/\n$/, ''));
+    const done = typeof encoding === 'function' ? encoding : callback;
+    if (typeof done === 'function') queueMicrotask(done);
+    return true;
+  },
+});
+window.process = { stdout: consoleStream(1, console.log.bind(console)), stderr: consoleStream(2, console.error.bind(console)), platform: 'linux', versions: { electron: version, node: '22.0.0' }, env: {}, cwd: () => vault };
 window.require = name => modules[name.replace(/^node:/, '')];
 
 const browserOpen = window.open.bind(window);
