@@ -1,6 +1,6 @@
 {
   "name": "@life-os/obsidian-web",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Open and edit local Obsidian vaults in your browser or AI client. An unofficial CLI by LifeOS.",
   "bin": {
     "obsidian-web": "./vault-ui.mjs",
@@ -13,6 +13,7 @@
     "vault-ui.mjs",
     "install.mjs",
     "prepare.sh",
+    "download-archive.mjs",
     "browser.cjs",
     "fs-queue.cjs",
     "vault-switch.cjs",

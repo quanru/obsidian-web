@@ -19,13 +19,13 @@ obsidian-web setup
 obsidian-web --help
 ```
 
-For local testing, install a tarball with `npm install -g ./life-os-obsidian-web-0.1.0.tgz`. Build the tarball with `npm pack` from the repository root. The package uses the same `@life-os` scope as the LifeOS CLI. For checkout-based installation, run the following command from the repository root.
+For local testing, install a tarball with `npm install -g ./life-os-obsidian-web-0.1.1.tgz`. Build the tarball with `npm pack` from the repository root. The package uses the same `@life-os` scope as the LifeOS CLI. For checkout-based installation, run the following command from the repository root.
 
 ```sh
 ./install.mjs
 ```
 
-The installer uses a local Obsidian 1.14.4 ASAR if available. Otherwise it downloads the pinned archive directly from the [official Obsidian release](https://github.com/obsidianmd/obsidian-releases/releases/tag/v1.14.4), verifies its SHA-256, and caches it under `~/.local/share/vault-ui/archives/`. The archive is about 8.8 MiB. Later installs can reuse the cache. To supply the runtime yourself, pass a local `.asar` or the official `.asar.gz` to `./install.mjs`.
+The installer uses a local Obsidian 1.14.4 ASAR if available. If the pinned archive is missing from the cache, setup downloads it concurrently from the [official GitHub release](https://github.com/obsidianmd/obsidian-releases/releases/tag/v1.14.4) and the third-party relays ghfast.top and gh-proxy.com. The first complete download matching the pinned SHA-256 wins. Setup cancels outstanding transfers and caches the verified archive under `~/.local/share/vault-ui/archives/`. The archive is about 8.8 MiB. Later installs can reuse the cache. To supply the runtime yourself, pass a local `.asar` or the official `.asar.gz` to `./install.mjs`.
 
 The installer links the CLI and WorkBuddy skill at `~/.local/bin/obsidian-web` and `~/.workbuddy/skills/obsidian-web`. The first setup also downloads build dependencies from npm. With the runtime archive and npm dependencies already cached, use `npm_config_offline=true ./install.mjs` to install without npm network requests. Keep this repository directory in place after installation, then start a new chat in WorkBuddy.
 
