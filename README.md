@@ -33,6 +33,22 @@ Override the runtime and archive cache location with `VAULT_UI_HOME`. Use `VAULT
 
 Installation prepares the local runtime. The CLI starts the service on the first `open` and uses the local development resource gate if it is installed. Run `node --test` to check plugin networking and save conflict handling.
 
+## Try a weekly review
+
+The [Workshop week sample vault](examples/Workshop%20week) contains two daily notes and two projects. From the repository root, copy the sample into a fresh directory and open Friday’s review:
+
+```sh
+demo_dir=$(mktemp -d)
+cp -R "examples/Workshop week" "$demo_dir/"
+obsidian-web "$demo_dir/Workshop week" --file "Weekly review.md"
+```
+
+Follow the Wednesday note, find what is holding up the workshop invitation, then write your next action in the weekly review. Reopen the Markdown file to see your edit on disk. This exercise works with the free CLI alone.
+
+**Review tasks across notes with LifeOS Pro.** In a vault with Pro enabled, open **Big Calendar → Task**, find the sign-in fix, and open its source note. The workshop invitation can wait until Mina confirms the fix. [See the LifeOS Pro task workspace](https://lifeos.md/guide/pro/task-view?utm_source=obsidian_web&utm_medium=readme&utm_campaign=weekly_review&utm_content=pro_task_workspace)
+
+**Draft the review with Aino.** Open the same sample folder in Aino, select the two daily notes as AI context, and ask “What did we finish, what is blocked, and what should I do first?” Review the proposed changes before applying them to the weekly note. [Try Aino for 7 days](https://aino.md/download/?utm_source=obsidian_web&utm_medium=readme&utm_campaign=weekly_review&utm_content=aino_trial)
+
 ## Usage
 
 Open a vault in your browser by passing its absolute folder path. Quote paths that contain spaces.

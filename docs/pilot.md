@@ -55,3 +55,12 @@ When finished, close the test vault in native Obsidian and run:
 The pilot passes when each participant can open and save independently, reconnect, see a native update, and recover the draft. Keep developer rehearsals separate from participant results. Share only test-vault screenshots or sanitized errors.
 
 If the terminal handoff is the common blocker, simplify that step first. If the handoff works without help, prioritize the editing or plugin issues that participants report.
+
+
+## Four-week weekly review pilot
+
+Start the four weeks when the first pilot participant receives the sample and its two README links. Record the date and number invited. Exclude maintainer rehearsals. Keep the sample and links consistent for the cohort.
+
+At the end of each week record participant counts for first successful save, LifeOS Pro guide visits, Aino trial starts, and confirmed purchases by product. Use the campaign `weekly_review`, source `obsidian_web`, and the two distinct README link content values. Where attribution ends at the landing page, use an optional participant follow-up to confirm trials and purchases. Mark unknown outcomes as unknown. Count a participant only once per product and stage.
+
+After four weeks, compare confirmed purchases with successful first saves and record both counts alongside the rate. If users open the sample but never try a paid workflow, ask which step lost them before expanding plugin support.
