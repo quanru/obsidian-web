@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createFileQueue } = require('./fs-queue.cjs');
+const { createFileQueue } = require('../src/shared/fs-queue.cjs');
 
 test('large startup scans stay bounded and deliver each result to its caller', async () => {
   let active = 0, peak = 0, batches = 0;
@@ -34,7 +34,7 @@ test('a rejected request releases capacity for the rest of the queue', async () 
 });
 
 test('a lost Markdown write response confirms only the exact contents on disk', async t => {
-  const { postFileRequest } = require('./fs-queue.cjs');
+  const { postFileRequest } = require('../src/shared/fs-queue.cjs');
   let disk;
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (_url, options) => {
@@ -53,7 +53,7 @@ test('a lost Markdown write response confirms only the exact contents on disk', 
 });
 
 test('renaming a folder transfers child revisions and clears replaced entries', () => {
-  const { moveRevisions } = require('./fs-queue.cjs');
+  const { moveRevisions } = require('../src/shared/fs-queue.cjs');
   const versions = new Map([['/A/sub/x.md', 'read'], ['/AA/x.md', 'sibling'], ['/B/gone.md', 'old']]);
   moveRevisions(versions, '/A', '/B');
   assert.deepEqual([...versions], [['/AA/x.md', 'sibling'], ['/B/sub/x.md', 'read']]);

@@ -1,11 +1,28 @@
-# Obsidian Web adapter
+# Obsidian Web
 
-This repository contains the project's original compatibility layer, local vault service, command-line entry point, and tests. The adapter reads and writes notes in a local vault.
+Obsidian Web opens a local vault in a browser or an AI client's web panel. Edits are saved to the vault on disk. This repository contains the original adapter source under the MIT license. The complete editor depends on the Obsidian runtime. The application, its assets, and the runtime preparation script are outside this source release.
 
-The MIT license covers the source in this repository. The Obsidian application, its assets, and the runtime preparation script are outside this source release. This checkout can run the included unit tests. The complete editor requires its upstream runtime.
+## Install the CLI
 
-Run the unit tests with Node.js:
+The distributed [Obsidian Web CLI](https://www.npmjs.com/package/@life-os/obsidian-web) supports runtime setup. Use Node.js 22.16 or later.
 
 ```sh
-node --test ./*.test.cjs
+npm install -g @life-os/obsidian-web
+obsidian-web setup
+obsidian-web open --vault "/absolute/path/to/vault"
 ```
+
+The [LifeOS Skill](https://github.com/quanru/lifeos-skill) can open the same CLI in supported AI clients.
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `bin/` | CLI entry point |
+| `src/browser/` | Browser compatibility layer |
+| `src/server/` | Local vault service, Markdown writes, and vault switching |
+| `src/shared/` | File operations shared by the browser and server |
+| `src/runtime/` | Runtime archive download and integrity checking |
+| `test/` | Regression tests for the adapter |
+
+Run the included tests with `npm test`. They use Node.js built-ins and temporary fixtures.

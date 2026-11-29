@@ -20,7 +20,7 @@ else setTimeout(() => fs.writeFileSync(out, process.env.ARCHIVE), 100);
   const digest = createHash('sha256').update('valid').digest('hex');
   for (const valid of [true, false]) {
     const file = path.join(dir, valid ? 'successful.gz' : 'failed.gz');
-    const result = spawnSync(process.execPath, [path.join(__dirname, 'download-archive.mjs'),
+    const result = spawnSync(process.execPath, [path.join(__dirname, '../src/runtime/download-archive.mjs'),
       'https://github.com/example/archive', file, digest], {
       env: { ...process.env, PATH: dir + path.delimiter + process.env.PATH, ARCHIVE: valid ? 'valid' : 'invalid' },
       encoding: 'utf8', timeout: 10000,

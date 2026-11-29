@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { createServer } = require('node:http');
 const { test } = require('node:test');
-const { createRequestUrl } = require('./request-url.cjs');
+const { createRequestUrl } = require('../src/server/request-url.cjs');
 
 test('requestUrl forwards approved requests and rejects cross-origin redirects', async () => {
   const server = createServer(async (req, res) => {

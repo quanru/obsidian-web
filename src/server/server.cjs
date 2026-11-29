@@ -5,7 +5,7 @@ const { createHmac } = require('node:crypto');
 const { pipeline } = require('node:stream/promises');
 const { createRequestUrl } = require('./request-url.cjs');
 const { openVault } = require('./vault-switch.cjs');
-const { metadata } = require('./fs-queue.cjs');
+const { metadata } = require('../shared/fs-queue.cjs');
 const { revision, writeMarkdown } = require('./markdown-write.cjs');
 
 const { VAULT_UI_VAULT: vault, VAULT_UI_ASSETS: assets, VAULT_UI_KEY: keyFile } = process.env;

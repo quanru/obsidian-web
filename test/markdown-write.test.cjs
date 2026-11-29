@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { revision, writeMarkdown } = require('./markdown-write.cjs');
+const { revision, writeMarkdown } = require('../src/server/markdown-write.cjs');
 
 test('a stale editor save preserves the disk version and saves a private recovery copy', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-ui-write-'));

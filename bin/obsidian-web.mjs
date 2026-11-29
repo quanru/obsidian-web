@@ -14,20 +14,15 @@ function shellQuote(value) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.length === 1 && ['--help', '-h'].includes(args[0])) {
-    console.log('Usage: obsidian-web <absolute-vault-directory> [--file <note>] [--json]\n       obsidian-web setup [archive]\n       obsidian-web open|connect|serve|stop --vault <directory> [--file <note>] [--json]');
+    console.log('Usage: obsidian-web <absolute-vault-directory> [--file <note>] [--json]\n       obsidian-web setup [archive] (distributed npm CLI)\n       obsidian-web open|connect|serve|stop --vault <directory> [--file <note>] [--json]');
     return;
   }
   if (args.length === 1 && args[0] === '--version') {
-    console.log(JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url))).version);
+    console.log(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url))).version);
     return;
   }
   if (args[0] === 'setup') {
-    const child = spawn(process.execPath, [path.join(import.meta.dirname, 'install.mjs'), ...args.slice(1)], { stdio: 'inherit' });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.once('error', reject);
-      child.once('exit', code => resolve(code ?? 1));
-    });
-    return;
+    throw Error('Runtime setup is available in the distributed npm CLI. Install @life-os/obsidian-web and run obsidian-web setup.');
   }
   const { positionals: [command, ...extra], values } = parseArgs({
     allowPositionals: true,
@@ -44,7 +39,7 @@ async function main() {
   if (!fs.statSync(vault).isDirectory() || vault === path.parse(vault).root) throw Error('Choose a vault directory');
   const home = path.resolve(process.env.VAULT_UI_HOME || path.join(os.homedir(), '.local/share/vault-ui'));
   const assets = path.join(home, 'obsidian-1.14.4');
-  const entry = path.join(import.meta.dirname, 'server.cjs');
+  const entry = path.join(import.meta.dirname, '../src/server/server.cjs');
   if (['open', 'serve'].includes(action) && !fs.existsSync(path.join(assets, 'vault-ui.js'))) {
     throw Error('Run obsidian-web setup to install the local runtime first');
   }

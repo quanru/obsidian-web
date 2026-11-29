@@ -3,7 +3,7 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const exec = promisify(execFile);
-const cli = path.join(__dirname, 'vault-ui.mjs');
+const cli = path.join(__dirname, '../../bin/obsidian-web.mjs');
 
 async function launch(command, vault) {
   const { stdout } = await exec(process.execPath, [cli, command, '--vault', vault, '--json']);

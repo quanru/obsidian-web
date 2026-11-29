@@ -14,7 +14,7 @@ function sync(route, data) {
 }
 
 const { vault, version, metadataBatch, readBatch, nativeWatch, pathSwitch } = sync('config');
-const { createFileQueue, postFileRequest, moveRevisions } = require('./fs-queue.cjs');
+const { createFileQueue, postFileRequest, moveRevisions } = require('../shared/fs-queue.cjs');
 const fs = { constants: { F_OK: 0, R_OK: 4, W_OK: 2 }, promises: {} };
 const markdownRevisions = new Map();
 const operations = ['exists', 'access', 'realpath', 'stat', 'lstat', 'readdir', 'readFile',
