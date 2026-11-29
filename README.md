@@ -12,7 +12,7 @@ obsidian-web setup
 obsidian-web open --vault "/absolute/path/to/vault"
 ```
 
-The [LifeOS Skill](https://github.com/quanru/lifeos-skill) can open the same CLI in supported AI clients.
+The [LifeOS Skill](https://github.com/quanru/lifeos-skill) can open the same CLI in supported AI clients. This repository also includes a [standalone WorkBuddy skill](skill/obsidian-web/SKILL.md) and a [sample vault](examples/Workshop%20week) for trying the editor with sample notes.
 
 ## Repository layout
 
@@ -24,5 +24,7 @@ The [LifeOS Skill](https://github.com/quanru/lifeos-skill) can open the same CLI
 | `src/shared/` | File operations shared by the browser and server |
 | `src/runtime/` | Runtime archive download and integrity checking |
 | `test/` | Regression tests for the adapter |
+| `examples/` | Sample vault |
+| `skill/` | Standalone WorkBuddy integration |
 
 Run the included tests with `npm test`. They use Node.js built-ins and temporary fixtures.
