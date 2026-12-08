@@ -62,3 +62,40 @@ test('renaming a folder transfers child revisions and clears replaced entries', 
   assert.equal(versions.get('/B/sub/y.md'), 'read');
   assert.equal(versions.has('/B/sub/x.md'), false);
 });
+
+test('same-batch metadata coalescing deduplicates reads without crossing writes', async () => {
+  const sent = [];
+  const request = createFileQueue(async (route, data) => {
+    sent.push({ route, data });
+    if (route === 'fs') return { op: data.operation, arg: data.args[0] };
+    return data.map(item => ({ op: item.operation, arg: item.args[0] }));
+  }, true);
+
+  const results = await Promise.all([
+    request({ operation: 'stat', args: ['/v/a.md'] }),
+    request({ operation: 'stat', args: ['/v/b.md'] }),
+    request({ operation: 'stat', args: ['/v/a.md'] }),
+    request({ operation: 'readdir', args: ['/v', { withFileTypes: true }] }),
+    request({ operation: 'readdir', args: ['/v'] }),
+    request({ operation: 'writeFile', args: ['/v/a.md', 'YQ=='] }),
+    request({ operation: 'stat', args: ['/v/a.md'] }),
+  ]);
+
+  assert.deepEqual(results, [
+    { op: 'stat', arg: '/v/a.md' },
+    { op: 'stat', arg: '/v/b.md' },
+    { op: 'stat', arg: '/v/a.md' },
+    { op: 'readdir', arg: '/v' },
+    { op: 'readdir', arg: '/v' },
+    { op: 'writeFile', arg: '/v/a.md' },
+    { op: 'stat', arg: '/v/a.md' },
+  ]);
+  // Batch 1: 4 unique metadata ops (a.md stat coalesced; readdir with/without withFileTypes distinct)
+  assert.equal(sent.length, 3);
+  assert.equal(sent[0].route, 'metadata');
+  assert.equal(sent[0].data.length, 4);
+  assert.equal(sent[1].route, 'fs');
+  assert.equal(sent[1].data.operation, 'writeFile');
+  assert.equal(sent[2].route, 'fs');
+  assert.equal(sent[2].data.operation, 'stat');
+});

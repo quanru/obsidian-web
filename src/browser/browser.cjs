@@ -153,23 +153,28 @@ if (nativeWatch) {
     }
   }
   async function reconcileAfterReconnect(currentVault) {
-    const folders = currentVault.getAllLoadedFiles().filter(file => file.children);
-    for (const folder of new Set([currentVault.getRoot(), ...folders])) {
-      const directory = path.join(vault, folder.path);
-      const { value, error } = await requestFile({ operation: 'watchSnapshot', args: [directory, false] });
-      if (error?.code === 'ENOENT') continue;
-      if (error) throw Error(error.message);
-      const children = new Map(folder.children.map(file => [file.name, file]));
-      for (const name of new Set([...Object.keys(value), ...children.keys()])) {
-        const child = children.get(name);
-        const signature = value[name];
-        if (signature && child) {
-          if (child.children) continue;
-          const [mtime, size] = signature.split(':').map(Number);
-          if (Math.trunc(mtime) === child.stat.mtime && size === child.stat.size) continue;
-        }
-        dispatch('rename', path.join(directory, name));
+    const { value, error } = await requestFile({ operation: 'watchSnapshot', args: [vault, true] });
+    if (error?.code === 'ENOENT') return;
+    if (error) throw Error(error.message);
+    const loaded = new Map();
+    for (const file of currentVault.getAllLoadedFiles()) {
+      const relative = file.path ? file.path.replace(/^\/+/, '') : '';
+      if (relative) loaded.set(relative, file);
+    }
+    for (const [relative, signature] of Object.entries(value)) {
+      const existing = loaded.get(relative);
+      if (existing) {
+        loaded.delete(relative);
+        if (existing.children) continue;
+        const sep = signature.indexOf(':');
+        const mtime = Number(signature.slice(0, sep));
+        const size = Number(signature.slice(sep + 1));
+        if (Math.trunc(mtime) === existing.stat.mtime && size === existing.stat.size) continue;
       }
+      dispatch('rename', path.join(vault, relative));
+    }
+    for (const relative of loaded.keys()) {
+      dispatch('rename', path.join(vault, relative));
     }
   }
   function events() {

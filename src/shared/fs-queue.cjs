@@ -1,9 +1,29 @@
 // Keep Chromium's pending request queue bounded during the initial vault scan.
 const metadata = new Set(['access', 'exists', 'realpath', 'readdir', 'stat', 'lstat']);
+function metadataKey(data) {
+  const args = data.args;
+  if (!Array.isArray(args)) return data.operation;
+  if (args.length === 1 && typeof args[0] === 'string') return data.operation + '\0' + args[0];
+  return data.operation + '\0' + JSON.stringify(args);
+}
+
 function createFileQueue(send, batchMetadata) {
-  const pending = [];
+  let pending = [];
+  let head = 0;
   let active = 0;
   let scheduled = false;
+  function dequeue() {
+    const item = pending[head];
+    pending[head++] = undefined;
+    if (head === pending.length) {
+      pending.length = 0;
+      head = 0;
+    } else if (head >= 1024 && head * 2 >= pending.length) {
+      pending = pending.slice(head);
+      head = 0;
+    }
+    return item;
+  }
   function schedule() {
     if (!scheduled) {
       scheduled = true;
@@ -12,25 +32,45 @@ function createFileQueue(send, batchMetadata) {
   }
   function drain() {
     scheduled = false;
-    while (active < 6 && pending.length) {
-      const first = pending.shift();
-      const group = [first];
+    while (active < 6 && head < pending.length) {
+      const first = dequeue();
+      const uniqueData = [first.data];
+      const uniqueGroups = [[first]];
       if (batchMetadata && metadata.has(first.data.operation)) {
-        while (group.length < 128 && pending.length && metadata.has(pending[0].data.operation)) {
-          group.push(pending.shift());
+        const dedup = new Map([[metadataKey(first.data), 0]]);
+        while (head < pending.length && metadata.has(pending[head].data.operation)) {
+          const next = pending[head];
+          const key = metadataKey(next.data);
+          const existingIdx = dedup.get(key);
+          if (existingIdx !== undefined) {
+            uniqueGroups[existingIdx].push(dequeue());
+          } else if (uniqueData.length < 128) {
+            dedup.set(key, uniqueData.length);
+            uniqueData.push(next.data);
+            uniqueGroups.push([dequeue()]);
+          } else {
+            break;
+          }
         }
       }
       active++;
       void (async () => {
         try {
-          if (group.length === 1) first.resolve(await send('fs', first.data, first.signal));
-          else {
-            const results = await send('metadata', group.map(item => item.data));
-            if (results.length !== group.length) throw Error('Incomplete filesystem response');
-            group.forEach((item, i) => item.resolve(results[i]));
+          if (uniqueData.length === 1) {
+            const result = await send('fs', uniqueData[0], uniqueGroups[0].length === 1 ? first.signal : undefined);
+            for (const item of uniqueGroups[0]) item.resolve(result);
+          } else {
+            const results = await send('metadata', uniqueData);
+            if (results.length !== uniqueData.length) throw Error('Incomplete filesystem response');
+            for (let i = 0; i < uniqueGroups.length; i++) {
+              const res = results[i];
+              for (const item of uniqueGroups[i]) item.resolve(res);
+            }
           }
         } catch (error) {
-          group.forEach(item => item.reject(error));
+          for (const group of uniqueGroups) {
+            for (const item of group) item.reject(error);
+          }
         } finally {
           active--;
           schedule();
